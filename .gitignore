@@ -1,0 +1,17 @@
+# Keep data out of the repository
+*.csv
+*.tsv
+*.txt
+*.dat
+*.sif
+*.json
+!package.json
+!python/requirements.txt
+.DS_Store
+Thumbs.db
+# Local snapshots kept before git, and generated output
+versions/
+plots/
+__pycache__/
+# Working prompts and prototypes, not part of the shipped engine
+dev/

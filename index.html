@@ -1,0 +1,3409 @@
+<!--
+  SPDX-License-Identifier: MIT
+  Copyright (c) 2026 Georgios Tsiminis
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gaussian Peak Fit</title>
+  <script src="https://cdn.plot.ly/plotly-3.4.0.min.js" charset="utf-8"></script>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --radius: 6px;
+      --font: 'IBM Plex Sans', sans-serif;
+      --mono: 'IBM Plex Mono', monospace;
+      --accent: #4f8ef7;
+      --accent-glow: rgba(79,142,247,0.13);
+      --amber: #f5a623;
+    }
+    :root, [data-theme="dark"] {
+      --bg: #0f1117; --surface: #181c27; --surface2: #1e2330;
+      --border: #2a2f3d; --border-hi: #3d4560;
+      --text: #e2e6f0; --muted: #7a829a;
+      --plot-paper: #181c27; --plot-bg: #0f1117;
+      --plot-grid: #1e2330; --plot-line: #2a2f3d;
+      --plot-font: #e2e6f0; --plot-muted: #3d4560;
+      --plot-legend-bg: rgba(24,28,39,0.88);
+    }
+    [data-theme="light"] {
+      --bg: #f4f6fa; --surface: #ffffff; --surface2: #f0f2f7;
+      --border: #dde1ea; --border-hi: #b8bfd0;
+      --text: #1a1f2e; --muted: #6b7280;
+      --plot-paper: #ffffff; --plot-bg: #ffffff;
+      --plot-grid: #eef0f5; --plot-line: #dde1ea;
+      --plot-font: #1a1f2e; --plot-muted: #b8bfd0;
+      --plot-legend-bg: rgba(255,255,255,0.92);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font); background: var(--bg); color: var(--text);
+      height: 100vh; overflow: hidden; display: flex; flex-direction: column;
+    }
+
+    /* ── Topbar ── */
+    .topbar {
+      height: 42px; flex-shrink: 0;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; padding: 0 12px; gap: 8px;
+    }
+    .topbar-logo {
+      font-family: var(--mono); font-size: 12px; font-weight: 500;
+      color: var(--accent); letter-spacing: 0.05em; white-space: nowrap;
+    }
+    .topbar-sep { width: 1px; height: 18px; background: var(--border); flex-shrink: 0; }
+    .topbar-status {
+      font-size: 12px; color: var(--muted); flex: 1; min-width: 0;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .topbar-btn {
+      height: 26px; padding: 0 10px; border-radius: var(--radius);
+      border: 1px solid var(--border-hi); background: var(--surface2);
+      color: var(--text); font-family: var(--font); font-size: 12px;
+      cursor: pointer; white-space: nowrap;
+      transition: border-color 0.15s, background 0.15s, color 0.15s;
+    }
+    .topbar-btn:hover { border-color: var(--accent); background: var(--accent-glow); color: var(--accent); }
+    .topbar-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .topbar-btn.primary:hover { background: #6ba3ff; color: #fff; }
+
+    /* ── Workspace ── */
+    .workspace { display: flex; flex: 1; min-height: 0; position: relative; }
+
+    /* ── Sidebar ── */
+    .sidebar {
+      width: 280px; min-width: 200px; max-width: 480px;
+      flex-shrink: 0; display: flex; flex-direction: column;
+      border-right: 1px solid var(--border); background: var(--surface);
+      overflow: visible; position: relative;
+    }
+    .sidebar.collapsed { width: 0 !important; min-width: 0; border-right: none; overflow: hidden; }
+    .sidebar.collapsed .tab-bar,
+    .sidebar.collapsed .tab-panel { opacity: 0; pointer-events: none; }
+
+    /* Resize handle */
+    .resize-handle {
+      position: absolute; top: 0; right: -4px; width: 8px; height: 100%;
+      cursor: col-resize; z-index: 10;
+    }
+    .resize-handle::after {
+      content: ''; position: absolute; top: 0; left: 3px;
+      width: 2px; height: 100%; background: transparent; transition: background 0.15s;
+    }
+    .resize-handle:hover::after, .resize-handle.active::after { background: var(--accent); }
+
+    /* Collapse toggle */
+    .collapse-btn {
+      position: absolute; top: 50%; right: -13px; transform: translateY(-50%);
+      width: 13px; height: 36px;
+      background: var(--surface2); border: 1px solid var(--border);
+      border-left: none; border-radius: 0 4px 4px 0;
+      cursor: pointer; z-index: 20;
+      display: flex; align-items: center; justify-content: center;
+      color: var(--muted); font-size: 9px;
+      transition: background 0.15s, color 0.15s;
+    }
+    .collapse-btn:hover { background: var(--accent-glow); color: var(--accent); }
+    .sidebar.collapsed .collapse-btn {
+      right: -14px; border-left: 1px solid var(--border); border-radius: 4px;
+    }
+
+    /* ── Tabs ── */
+    .tab-bar {
+      display: flex; flex-shrink: 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .tab-btn {
+      flex: 1; height: 34px; border: none; background: none;
+      font-family: var(--font); font-size: 11px; font-weight: 600;
+      letter-spacing: 0.05em; text-transform: uppercase;
+      color: var(--muted); cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: color 0.15s, border-color 0.15s;
+    }
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+    .tab-panel { display: none; flex: 1; flex-direction: column; overflow: hidden; min-height: 0; }
+    .tab-panel.active { display: flex; }
+    .tab-scroll { flex: 1; overflow-y: auto; padding: 10px 12px; }
+
+    /* ── Sidebar collapsible sections ── */
+    .sb-sec { border-bottom: 1px solid var(--border); }
+    .sb-sec:last-child { border-bottom: none; }
+    .sb-sec-hdr {
+      height: 30px; display: flex; align-items: center; justify-content: space-between;
+      padding: 0 2px; font-size: 10px; font-weight: 600; letter-spacing: 0.07em;
+      text-transform: uppercase; color: var(--muted); cursor: pointer; user-select: none;
+    }
+    .sb-sec-hdr:hover { color: var(--text); }
+    .sb-sec-hdr .chev { font-size: 9px; transition: transform 0.18s; }
+    .sb-sec.closed .chev { transform: rotate(-90deg); }
+    .sb-sec.closed .sb-sec-body { display: none; }
+    .sb-sec-body { padding-bottom: 10px; }
+
+    /* ── Form ── */
+    .form-row { margin-bottom: 8px; }
+    .form-row:last-child { margin-bottom: 0; }
+    .form-row > label {
+      display: block; font-size: 10px; font-weight: 600;
+      letter-spacing: 0.05em; text-transform: uppercase;
+      color: var(--muted); margin-bottom: 3px;
+    }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+    input[type="text"], input[type="number"], select {
+      width: 100%; background: var(--bg); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 0 8px; height: 28px;
+      font-family: var(--font); font-size: 12px; color: var(--text); outline: none;
+      transition: border-color 0.15s;
+    }
+    input:focus, select:focus { border-color: var(--accent); }
+    select option { background: var(--surface2); }
+    textarea {
+      width: 100%; background: var(--bg); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 6px 8px;
+      font-family: var(--mono); font-size: 11px; line-height: 1.5;
+      color: var(--text); outline: none; resize: none;
+      transition: border-color 0.15s;
+    }
+    textarea:focus { border-color: var(--accent); }
+
+    .check-row {
+      display: flex; align-items: center; gap: 7px;
+      font-size: 12px; color: var(--text); cursor: pointer; margin-bottom: 5px;
+    }
+    .check-row:last-child { margin-bottom: 0; }
+    .check-row input[type="checkbox"] { accent-color: var(--accent); width: 13px; height: 13px; cursor: pointer; }
+
+    /* Toggle buttons */
+    .tog-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .tog {
+      height: 26px; border-radius: var(--radius); border: 1px solid var(--border);
+      background: transparent; color: var(--muted); font-family: var(--font);
+      font-size: 11px; cursor: pointer; transition: all 0.15s; white-space: nowrap;
+    }
+    .tog:hover { border-color: var(--border-hi); color: var(--text); }
+    .tog.on { border-color: var(--accent); color: var(--accent); background: var(--accent-glow); }
+
+    /* File list */
+    .file-list { display: flex; flex-direction: column; gap: 4px; }
+    .file-item {
+      border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 6px 8px; cursor: pointer; display: flex; align-items: flex-start; gap: 6px;
+      transition: border-color 0.15s, background 0.15s, opacity 0.15s;
+      user-select: none;
+    }
+    .file-item:hover { border-color: var(--border-hi); background: var(--surface2); }
+    .file-item.active { border-color: var(--accent); background: var(--accent-glow); }
+    .file-item.dragging { opacity: 0.35; }
+    .file-item.drag-over-top { border-top: 2px solid var(--accent); }
+    .file-item.drag-over-bottom { border-bottom: 2px solid var(--accent); }
+
+    /* Drag handle */
+    .drag-handle {
+      flex-shrink: 0; width: 14px; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 2px;
+      padding-top: 3px; cursor: grab; opacity: 0;
+      transition: opacity 0.15s;
+    }
+    .file-item:hover .drag-handle { opacity: 1; }
+    .drag-handle span {
+      display: block; width: 10px; height: 1.5px;
+      background: var(--muted); border-radius: 1px;
+    }
+    .file-item-content { flex: 1; min-width: 0; }
+
+    /* Colour swatch */
+    .colour-swatch {
+      flex-shrink: 0; width: 14px; height: 14px; margin-top: 2px;
+      border-radius: 3px; border: 1px solid var(--border-hi);
+      cursor: pointer; transition: border-color 0.15s;
+      position: relative; overflow: hidden;
+    }
+    .colour-swatch:hover { border-color: var(--accent); }
+    .colour-swatch input[type="color"] {
+      position: absolute; inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px);
+      opacity: 0; cursor: pointer; padding: 0; border: none;
+    }
+    .file-item-name {
+      font-size: 12px; font-weight: 500; color: var(--text);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .file-item-sub { font-size: 11px; color: var(--muted); margin-top: 2px; font-family: var(--mono); }
+
+    /* Inline trace-name editor */
+    .file-item-trace {
+      font-size: 11px; font-weight: 500; color: var(--text);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      cursor: text; padding: 1px 2px; border-radius: 3px;
+      transition: color 0.12s;
+    }
+    .file-item-trace:hover { color: var(--accent); }
+    .trace-name-edit {
+      width: 100%; background: var(--bg); border: 1px solid var(--accent);
+      border-radius: 3px; padding: 1px 5px; height: 20px; margin-top: 1px;
+      font-family: var(--font); font-size: 11px; font-weight: 500;
+      color: var(--text); outline: none;
+    }
+    .file-item-hint { font-size: 10px; color: var(--muted); margin-top: 1px; opacity: 0; transition: opacity 0.15s; }
+    .file-item:hover .file-item-hint { opacity: 1; }
+
+    /* Attribution footer */
+    .sidebar-footer {
+      flex-shrink: 0; padding: 6px 12px;
+      border-top: 1px solid var(--border);
+      font-size: 10px; color: var(--muted);
+      font-family: var(--mono); letter-spacing: 0.03em;
+    }
+
+    .drop-zone {
+      border: 1px dashed var(--border-hi); border-radius: var(--radius);
+      padding: 50px 10px; text-align: center; font-size: 12px; color: var(--muted);
+      cursor: pointer; margin-bottom: 8px; display: block;
+      transition: border-color 0.15s, color 0.15s;
+    }
+    .drop-zone:hover, .drop-zone.dragover { border-color: var(--accent); color: var(--accent); }
+    .drop-zone input { display: none; }
+
+    /* Sidebar buttons */
+    .btn-row { display: flex; gap: 6px; margin-top: 8px; }
+    .sb-btn {
+      flex: 1; height: 26px; border-radius: var(--radius);
+      border: 1px solid var(--border); background: var(--surface2);
+      color: var(--text); font-family: var(--font); font-size: 11px;
+      cursor: pointer; transition: border-color 0.15s, background 0.15s, color 0.15s;
+    }
+    .sb-btn:hover { border-color: var(--accent); background: var(--accent-glow); color: var(--accent); }
+    .sb-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .sb-btn.primary:hover { background: #6ba3ff; color: #fff; }
+    .sb-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .sb-btn:disabled:hover { border-color: var(--border); background: var(--surface2); color: var(--text); }
+
+    .range-info { font-family: var(--mono); font-size: 10px; color: var(--muted); margin: 4px 0 8px; }
+    .preview-meta { font-family: var(--mono); font-size: 10px; color: var(--muted); margin-bottom: 5px; }
+
+    /* ── Plot area ── */
+    .plot-area { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+    .plot-wrap { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+    .plot-wrap.has-ratio {
+      flex: none; align-self: flex-start; width: 100%;
+      max-height: calc(100vh - 42px);
+    }
+    #plot { width: 100%; height: 100%; position: absolute; inset: 0; }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border-hi); border-radius: 4px; }
+
+    /* ── Process tab ── */
+    .proc-label {
+      font-size: 9px; color: var(--muted); letter-spacing: 0.07em;
+      text-transform: uppercase; font-weight: 600; margin: 8px 0 5px;
+    }
+    .int-wrap { overflow-x: auto; margin-top: 8px; }
+    .int-table { width: 100%; border-collapse: collapse; font-size: 10px; font-family: var(--mono); }
+    .int-table th, .int-table td {
+      padding: 4px 6px; text-align: right;
+      border: 1px solid var(--border); white-space: nowrap;
+    }
+    .int-table th {
+      color: var(--muted); font-weight: 500;
+      background: var(--surface2); font-size: 9px;
+    }
+    .int-table td:first-child, .int-table th:first-child {
+      text-align: left; max-width: 100px;
+      overflow: hidden; text-overflow: ellipsis;
+    }
+    .int-table tr:hover td { background: var(--surface2); }
+    .int-table .total-row td { font-weight: 500; border-top: 2px solid var(--border-hi); }
+    #plot.pick-active { cursor: crosshair; }
+
+    /* ── Peak fit tab ── */
+    .tog-grid3 { grid-template-columns: 1fr 1fr 1fr; }
+    .fit-name { font-size: 12px; font-weight: 600; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .fit-name span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .fit-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+    .fit-readout { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 11px; margin-bottom: 8px; }
+    .fit-readout dt { color: var(--muted); }
+    .fit-readout dd { font-family: var(--mono); text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+    .fit-readout dd.big { font-size: 13px; font-weight: 500; }
+    .fit-readout .sep { grid-column: 1 / -1; border-top: 1px solid var(--border); margin: 3px 0; }
+    .fit-readout .pm, .fit-table .pm { color: var(--muted); }
+    .fit-warn { font-size: 11px; color: #c88918; margin: 4px 0; }
+    .fit-table tbody tr { cursor: pointer; }
+    .fit-table tr.active td { background: var(--accent-glow); }
+  </style>
+</head>
+<body>
+
+<div class="topbar">
+  <span class="topbar-logo">GAUSSIAN PEAK FIT</span>
+  <div class="topbar-sep"></div>
+  <span class="topbar-status" id="statusBar">Ready. Add files in the Files tab to begin.</span>
+  <button class="topbar-btn" id="themeToggleBtn">☀ Light</button>
+  <button class="topbar-btn" id="replotBtn">↺ Replot</button>
+  <div class="topbar-sep"></div>
+  <button class="topbar-btn" id="saveSessionBtn">↓ Save session</button>
+  <label class="topbar-btn" id="loadSessionLabel" style="cursor:pointer;display:flex;align-items:center;">↑ Load session<input id="loadSessionInput" type="file" accept=".json" style="display:none;" /></label>
+  <div class="topbar-sep"></div>
+  <button class="topbar-btn" id="saveDataBtn">↓ Save data CSV</button>
+  <button class="topbar-btn primary" id="savePlotBtn">↓ Save PNG</button>
+</div>
+
+<div class="workspace">
+
+  <!-- ── Sidebar ── -->
+  <div class="sidebar" id="sidebar">
+    <div class="resize-handle" id="resizeHandle"></div>
+    <button class="collapse-btn" id="collapseBtn" title="Toggle sidebar">‹</button>
+
+    <div class="tab-bar">
+      <button class="tab-btn active" data-tab="tab-files">Files</button>
+      <button class="tab-btn" data-tab="tab-plot">Plot options</button>
+      <button class="tab-btn" data-tab="tab-fit">Peak fit</button>
+    </div>
+
+    <!-- FILES tab -->
+    <div class="tab-panel active" id="tab-files">
+      <div class="tab-scroll">
+
+        <div class="sb-sec">
+          <div class="sb-sec-hdr" data-sec="sec-load">Load files <span class="chev">▾</span></div>
+          <div class="sb-sec-body">
+            <label class="drop-zone" id="dropZone">
+              Click or drag files here
+              <input id="fileInput" type="file" multiple accept=".txt,.csv,.tsv,.dat,.sif,text/plain" />
+            </label>
+            <div id="fileList" class="file-list"></div>
+            <div class="btn-row">
+              <button class="sb-btn" id="removeFileBtn" disabled>Remove</button>
+              <button class="sb-btn" id="clearFilesBtn" disabled>Clear all</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sb-sec">
+          <div class="sb-sec-hdr" data-sec="sec-settings">File settings <span class="chev">▾</span></div>
+          <div class="sb-sec-body">
+            <div class="form-row">
+              <label>Trace name</label>
+              <input id="traceName" type="text" />
+            </div>
+            <div class="grid2">
+              <div class="form-row">
+                <label>Skip N lines</label>
+                <input id="skipRows" type="number" min="0" step="1" />
+              </div>
+              <div class="form-row">
+                <label>Delimiter</label>
+                <select id="delimiter">
+                  <option>Auto</option><option>Tab</option>
+                  <option>Comma</option><option>Semicolon</option><option>Whitespace</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label>X column</label>
+                <select id="wavelengthCol"></select>
+              </div>
+              <div class="form-row">
+                <label>Y column</label>
+                <select id="intensityCol"></select>
+              </div>
+              <div class="form-row">
+                <label>X min trim</label>
+                <input id="xMin" type="number" step="any" />
+              </div>
+              <div class="form-row">
+                <label>X max trim</label>
+                <input id="xMax" type="number" step="any" />
+              </div>
+            </div>
+            <div class="range-info" id="xRangeInfo">Full range: —</div>
+            <label class="check-row"><input id="hasHeader" type="checkbox" /> First remaining line is header</label>
+            <label class="check-row"><input id="visible" type="checkbox" checked /> Show this trace</label>
+            <label class="check-row"><input id="rightAxis" type="checkbox" /> Plot on right Y-axis</label>
+            <div class="btn-row">
+              <button class="sb-btn" id="useFullRangeBtn" disabled>Full range</button>
+              <button class="sb-btn" id="previewBtn" disabled>Preview</button>
+              <button class="sb-btn primary" id="applySettingsBtn" disabled>Apply</button>
+            </div>
+            <div id="expandSection" style="display:none;margin-top:10px;padding-top:8px;border-top:1px solid var(--border);">
+              <label style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;display:block;margin-bottom:6px;">Expand columns to traces</label>
+              <div id="expandColList" style="display:flex;flex-direction:column;gap:3px;max-height:130px;overflow-y:auto;margin-bottom:8px;"></div>
+              <div class="btn-row">
+                <button class="sb-btn primary" id="expandBtn">Expand to traces</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sb-sec">
+          <div class="sb-sec-hdr" data-sec="sec-preview">Data preview <span class="chev">▾</span></div>
+          <div class="sb-sec-body">
+            <div class="preview-meta" id="previewMeta">No file selected.</div>
+            <textarea id="previewBox" readonly rows="10"></textarea>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- PLOT OPTIONS tab -->
+    <div class="tab-panel" id="tab-plot">
+      <div class="tab-scroll">
+
+        <div class="sb-sec">
+          <div class="sb-sec-hdr" data-sec="sec-labels">Labels <span class="chev">▾</span></div>
+          <div class="sb-sec-body">
+            <div class="form-row"><label>Plot title</label><input id="plotTitle" type="text" value="Peak fits" /></div>
+            <div class="form-row"><label>X-axis label</label><input id="xAxisLabel" type="text" value="Wavelength" /></div>
+            <div class="form-row"><label>Left Y-axis label</label><input id="yAxisLabel" type="text" value="Intensity" /></div>
+            <div class="form-row"><label>Right Y-axis label</label><input id="yAxisLabelRight" type="text" value="Intensity" /></div>
+          </div>
+        </div>
+
+        <div class="sb-sec">
+          <div class="sb-sec-hdr" data-sec="sec-fonts">Font sizes <span class="chev">▾</span></div>
+          <div class="sb-sec-body">
+            <div class="grid2">
+              <div class="form-row"><label>Title</label><input id="titleFontSize" type="number" min="6" max="50" value="15" /></div>
+              <div class="form-row"><label>Axis labels</label><input id="axisFontSize" type="number" min="6" max="40" value="12" /></div>
+              <div class="form-row"><label>Tick labels</label><input id="tickFontSize" type="number" min="6" max="40" value="11" /></div>
+              <div class="form-row"><label>Legend</label><input id="legendFontSize" type="number" min="6" max="40" value="11" /></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sb-sec">
+          <div class="sb-sec-hdr" data-sec="sec-trace">Trace style <span class="chev">▾</span></div>
+          <div class="sb-sec-body">
+            <div class="form-row"><label>Line width</label><input id="lineWidth" type="number" min="1" max="8" value="2" /></div>
+            <div class="tog-grid" style="margin-top:6px;">
+              <button class="tog" id="normaliseBtn">Normalise 0–1</button>
+              <button class="tog" id="showMarkersBtn">Markers</button>
+              <button class="tog" id="normalisePointBtn">Normalise to point</button>
+            </div>
+            <div id="normalisePointRow" style="display:none;margin-top:8px;">
+              <div class="form-row">
+                <label>Reference wavelength</label>
+                <input id="normalisePointVal" type="number" step="any" placeholder="e.g. 532" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sb-sec">
+          <div class="sb-sec-hdr" data-sec="sec-axes">Axes <span class="chev">▾</span></div>
+          <div class="sb-sec-body">
+            <div class="tog-grid">
+              <button class="tog" id="logXBtn">Log X</button>
+              <button class="tog" id="logYBtn">Log Y</button>
+              <button class="tog" id="showFrameBtn">Frame</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sb-sec">
+          <div class="sb-sec-hdr" data-sec="sec-xtrim">Global X trim <span class="chev">▾</span></div>
+          <div class="sb-sec-body">
+            <button class="tog" id="useGlobalXTrimBtn" style="width:100%;margin-bottom:7px;">Apply to all traces</button>
+            <div class="grid2">
+              <div class="form-row"><label>Min</label><input id="globalXMin" type="number" step="any" /></div>
+              <div class="form-row"><label>Max</label><input id="globalXMax" type="number" step="any" /></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sb-sec">
+          <div class="sb-sec-hdr" data-sec="sec-legend">Legend <span class="chev">▾</span></div>
+          <div class="sb-sec-body">
+            <div class="form-row">
+              <label>Position</label>
+              <select id="legendPosition">
+                <option value="top right">top right</option>
+                <option value="top left">top left</option>
+                <option value="bottom right">bottom right</option>
+                <option value="bottom left">bottom left</option>
+                <option value="right">right</option>
+                <option value="left">left</option>
+                <option value="middle right">middle right</option>
+                <option value="middle left">middle left</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="sb-sec">
+          <div class="sb-sec-hdr" data-sec="sec-export">Layout &amp; export <span class="chev">▾</span></div>
+          <div class="sb-sec-body">
+            <div class="grid2">
+              <div class="form-row">
+                <label>Aspect ratio</label>
+                <select id="aspectRatio">
+                  <option value="free" selected>free</option>
+                  <option value="1:1">1:1</option>
+                  <option value="4:3">4:3</option>
+                  <option value="16:9">16:9</option>
+                  <option value="3:2">3:2</option>
+                  <option value="21:9">21:9</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label>Export scale</label>
+                <select id="exportScale">
+                  <option value="1">1×</option>
+                  <option value="2" selected>2×</option>
+                  <option value="3">3×</option>
+                  <option value="4">4×</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- PEAK FIT tab -->
+    <div class="tab-panel" id="tab-fit">
+      <div class="tab-scroll">
+
+        <!-- ── Ranges ── -->
+        <div class="sb-sec">
+          <div class="sb-sec-hdr" data-sec="sec-fitwin">Active ranges <span class="chev">▾</span></div>
+          <div class="sb-sec-body">
+            <div class="form-row">
+              <label>Trace</label>
+              <select id="fitTraceSelect"></select>
+            </div>
+            <div id="fitRangeList" class="range-info">No trace selected.</div>
+            <div class="grid2">
+              <div class="form-row">
+                <label>λ start</label>
+                <input id="fitX1" type="number" step="any" placeholder="e.g. 240" />
+              </div>
+              <div class="form-row">
+                <label>λ end</label>
+                <input id="fitX2" type="number" step="any" placeholder="e.g. 275" />
+              </div>
+            </div>
+            <div class="btn-row">
+              <button class="sb-btn" id="fitPickBtn" style="flex:1.4">⊕ Pick from plot</button>
+              <button class="sb-btn primary" id="fitAddRangeBtn">Add typed range</button>
+            </div>
+            <div class="grid2" style="margin-top:6px">
+              <button class="sb-btn" id="fitAutoWindowBtn">Auto window</button>
+              <input id="fitAutoFactor" type="number" min="0.5" max="5" step="0.1" value="1.5" title="half-width, × measured FWHM" />
+            </div>
+            <button class="sb-btn" id="fitClearRangesBtn" style="width:100%;margin-top:6px;">Clear all ranges</button>
+            <div class="range-info">Only points inside a range are used by the fit and its statistics. Points outside are greyed on the plot.</div>
+          </div>
+        </div>
+
+        <!-- ── Model ── -->
+        <div class="sb-sec">
+          <div class="sb-sec-hdr" data-sec="sec-fitmodel">Model <span class="chev">▾</span></div>
+          <div class="sb-sec-body">
+            <div class="proc-label" style="margin-top:0">Shape for new components</div>
+            <div class="tog-grid">
+              <button class="tog on" id="fitShapeGaussianBtn">Gaussian</button>
+              <button class="tog"    id="fitShapeLorentzianBtn">Lorentzian</button>
+              <button class="tog"    id="fitShapeVoigtBtn">Pseudo-Voigt</button>
+              <button class="tog"    id="fitShapeSplitBtn">Split Gaussian</button>
+            </div>
+            <div class="proc-label">Feature type</div>
+            <div class="tog-grid tog-grid3" style="grid-template-columns:1fr 1fr;">
+              <button class="tog on" id="fitSignPeakBtn">Peaks (+)</button>
+              <button class="tog"    id="fitSignDipBtn">Dips (−)</button>
+            </div>
+            <div class="grid2" style="margin-top:8px">
+              <div class="form-row">
+                <label>Background order</label>
+                <select id="fitBgOrder">
+                  <option value="-1">None</option>
+                  <option value="0" selected>Constant</option>
+                  <option value="1">Linear</option>
+                  <option value="2">Quadratic</option>
+                  <option value="3">Cubic</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label>Weighting</label>
+                <select id="fitWeighting">
+                  <option value="auto" selected>Auto</option>
+                  <option value="poisson">√y (counts)</option>
+                  <option value="none">None</option>
+                </select>
+              </div>
+            </div>
+            <div class="range-info" id="fitWeightingInfo">—</div>
+          </div>
+        </div>
+
+        <!-- ── Components ── -->
+        <div class="sb-sec">
+          <div class="sb-sec-hdr" data-sec="sec-fitcomp">Components <span class="chev">▾</span></div>
+          <div class="sb-sec-body">
+            <div class="btn-row">
+              <button class="sb-btn" id="fitAddInRangeBtn" style="flex:1.6">⊕ Add in range…</button>
+              <button class="sb-btn" id="fitAddResidualBtn">Add at largest residual</button>
+            </div>
+            <div class="grid2" style="margin-top:6px">
+              <button class="sb-btn" id="fitAutoAddBtn">Auto add, up to</button>
+              <input id="fitMaxPeaks" type="number" min="1" max="20" step="1" value="8" />
+            </div>
+            <div class="btn-row" style="margin-top:8px">
+              <button class="sb-btn primary" id="fitFitBtn">Fit</button>
+              <button class="sb-btn" id="fitUndoBtn" disabled>Undo</button>
+              <button class="sb-btn" id="fitClearCompBtn">Clear</button>
+            </div>
+            <div id="fitCompTable" class="range-info" style="margin-top:8px">No components yet.</div>
+            <div id="fitCompEditor"></div>
+          </div>
+        </div>
+
+        <!-- ── Show on plot ── -->
+        <div class="sb-sec">
+          <div class="sb-sec-hdr" data-sec="sec-fitshow">Show on plot <span class="chev">▾</span></div>
+          <div class="sb-sec-body">
+            <div class="tog-grid">
+              <button class="tog on" id="fitShowRegionBtn">Ranges</button>
+              <button class="tog on" id="fitShowCurveBtn">Total fit</button>
+              <button class="tog"    id="fitShowComponentsBtn">Components</button>
+              <button class="tog"    id="fitShowBgBtn">Background</button>
+              <button class="tog on" id="fitShowCentreBtn">Centre labels</button>
+              <button class="tog"    id="fitShowResidBtn">Residuals</button>
+              <button class="tog"    id="fitInLegendBtn">Fits in legend</button>
+              <button class="tog"    id="fitActiveOnlyBtn">Selected only</button>
+            </div>
+            <div class="grid2" style="margin-top:8px">
+              <div class="form-row">
+                <label>Label offset X (px)</label>
+                <input id="fitLabelOffsetX" type="number" step="10" min="-120" max="120" value="0" />
+              </div>
+              <div class="form-row">
+                <label>Label offset Y (px)</label>
+                <input id="fitLabelOffset" type="number" step="10" min="-80" max="80" value="16" />
+              </div>
+            </div>
+            <div class="form-row">
+              <label>Label font size (pt)</label>
+              <input id="fitLabelFontSize" type="number" min="6" max="30" step="1" value="11" />
+            </div>
+          </div>
+        </div>
+
+        <!-- ── Results ── -->
+        <div class="sb-sec">
+          <div class="sb-sec-hdr" data-sec="sec-fitres">Fit statistics <span class="chev">▾</span></div>
+          <div class="sb-sec-body">
+            <div id="fitActiveResult"></div>
+            <div class="proc-label" style="margin-top:10px">All traces</div>
+            <div id="fitAllResults"></div>
+            <div class="btn-row">
+              <button class="sb-btn" id="fitCopyBtn" disabled>Copy table</button>
+              <button class="sb-btn primary" id="fitExportBtn" disabled>Export CSV</button>
+            </div>
+            <textarea id="fitCopyFallback" rows="6" readonly style="display:none;margin-top:8px"></textarea>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Attribution -->
+    <div class="sidebar-footer">Georgios Tsiminis, 2026 · MIT licence · <a href="https://github.com/tsimg/gaussian-peak-fit" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;">docs &amp; source ↗</a></div>
+  </div>
+  <div class="plot-area">
+    <div class="plot-wrap" id="plotWrap">
+      <div id="plot"></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ══════════════════════════════════════════
+// State
+// ══════════════════════════════════════════
+const state = {
+  files: [], activeIndex: -1, theme: 'dark',
+  normalise: false, normalisePoint: false, showMarkers: false, showFrame: false,
+  logX: false, logY: false, useGlobalXTrim: false,
+  // ── Peak fit state (v04: persistent per-trace model, see "Gaussian fitting engine") ──
+  fitNewShape: 'gaussian',   // shape used for the NEXT component added
+  fitNewSign: 1,             // +1 peaks, -1 dips, for the NEXT component added
+  fitMaxAutoAdd: 8,
+  fitShowRegion: true, fitShowCurve: true, fitShowComponents: false, fitShowBg: false, fitShowCentre: true,
+  fitLabelOffset: 16, fitLabelOffsetX: 0, fitLabelFontSize: 11,
+  fitShowResid: false, fitInLegend: false, fitActiveOnly: false,
+  fitPickMode: null, fitPickStep: 0, fitPickX1: null, // mode: null | 'range' | 'add'
+  fitSelectedComp: -1,       // index into the active trace's model.comps, for the editor panel
+};
+
+const els = {
+  fileInput:        document.getElementById('fileInput'),
+  dropZone:         document.getElementById('dropZone'),
+  fileList:         document.getElementById('fileList'),
+  removeFileBtn:    document.getElementById('removeFileBtn'),
+  clearFilesBtn:    document.getElementById('clearFilesBtn'),
+  traceName:        document.getElementById('traceName'),
+  skipRows:         document.getElementById('skipRows'),
+  delimiter:        document.getElementById('delimiter'),
+  wavelengthCol:    document.getElementById('wavelengthCol'),
+  intensityCol:     document.getElementById('intensityCol'),
+  hasHeader:        document.getElementById('hasHeader'),
+  visible:          document.getElementById('visible'),
+  rightAxis:        document.getElementById('rightAxis'),
+  yAxisLabelRight:  document.getElementById('yAxisLabelRight'),
+  xMin:             document.getElementById('xMin'),
+  xMax:             document.getElementById('xMax'),
+  xRangeInfo:       document.getElementById('xRangeInfo'),
+  useFullRangeBtn:  document.getElementById('useFullRangeBtn'),
+  previewBtn:       document.getElementById('previewBtn'),
+  applySettingsBtn: document.getElementById('applySettingsBtn'),
+  previewMeta:      document.getElementById('previewMeta'),
+  previewBox:       document.getElementById('previewBox'),
+  plotTitle:        document.getElementById('plotTitle'),
+  xAxisLabel:       document.getElementById('xAxisLabel'),
+  yAxisLabel:       document.getElementById('yAxisLabel'),
+  titleFontSize:    document.getElementById('titleFontSize'),
+  axisFontSize:     document.getElementById('axisFontSize'),
+  tickFontSize:     document.getElementById('tickFontSize'),
+  legendFontSize:   document.getElementById('legendFontSize'),
+  lineWidth:        document.getElementById('lineWidth'),
+  legendPosition:   document.getElementById('legendPosition'),
+  globalXMin:       document.getElementById('globalXMin'),
+  globalXMax:       document.getElementById('globalXMax'),
+  aspectRatio:      document.getElementById('aspectRatio'),
+  exportScale:      document.getElementById('exportScale'),
+  statusBar:        document.getElementById('statusBar'),
+  plot:             document.getElementById('plot'),
+  plotWrap:         document.getElementById('plotWrap'),
+  sidebar:          document.getElementById('sidebar'),
+  collapseBtn:      document.getElementById('collapseBtn'),
+  resizeHandle:     document.getElementById('resizeHandle'),
+  savePlotBtn:      document.getElementById('savePlotBtn'),
+  saveDataBtn:      document.getElementById('saveDataBtn'),
+  saveSessionBtn:   document.getElementById('saveSessionBtn'),
+  loadSessionInput: document.getElementById('loadSessionInput'),
+  expandSection:     document.getElementById('expandSection'),
+  expandColList:     document.getElementById('expandColList'),
+  expandBtn:         document.getElementById('expandBtn'),
+  replotBtn:        document.getElementById('replotBtn'),
+  themeToggleBtn:   document.getElementById('themeToggleBtn'),
+  normaliseBtn:          document.getElementById('normaliseBtn'),
+  normalisePointBtn:     document.getElementById('normalisePointBtn'),
+  normalisePointVal:     document.getElementById('normalisePointVal'),
+  normalisePointRow:     document.getElementById('normalisePointRow'),
+  showMarkersBtn:   document.getElementById('showMarkersBtn'),
+  showFrameBtn:     document.getElementById('showFrameBtn'),
+  logXBtn:          document.getElementById('logXBtn'),
+  logYBtn:          document.getElementById('logYBtn'),
+  useGlobalXTrimBtn:document.getElementById('useGlobalXTrimBtn'),
+  // ── Peak fit (v04) ──
+  fitTraceSelect:   document.getElementById('fitTraceSelect'),
+  fitRangeList:     document.getElementById('fitRangeList'),
+  fitX1:            document.getElementById('fitX1'),
+  fitX2:            document.getElementById('fitX2'),
+  fitPickBtn:       document.getElementById('fitPickBtn'),
+  fitAddRangeBtn:   document.getElementById('fitAddRangeBtn'),
+  fitClearRangesBtn:document.getElementById('fitClearRangesBtn'),
+  fitAutoWindowBtn: document.getElementById('fitAutoWindowBtn'),
+  fitAutoFactor:    document.getElementById('fitAutoFactor'),
+  fitShapeGaussianBtn:  document.getElementById('fitShapeGaussianBtn'),
+  fitShapeLorentzianBtn:document.getElementById('fitShapeLorentzianBtn'),
+  fitShapeVoigtBtn:     document.getElementById('fitShapeVoigtBtn'),
+  fitShapeSplitBtn:     document.getElementById('fitShapeSplitBtn'),
+  fitSignPeakBtn:   document.getElementById('fitSignPeakBtn'),
+  fitSignDipBtn:    document.getElementById('fitSignDipBtn'),
+  fitBgOrder:       document.getElementById('fitBgOrder'),
+  fitWeighting:     document.getElementById('fitWeighting'),
+  fitWeightingInfo: document.getElementById('fitWeightingInfo'),
+  fitAddInRangeBtn: document.getElementById('fitAddInRangeBtn'),
+  fitAddResidualBtn:document.getElementById('fitAddResidualBtn'),
+  fitAutoAddBtn:    document.getElementById('fitAutoAddBtn'),
+  fitMaxPeaks:      document.getElementById('fitMaxPeaks'),
+  fitFitBtn:        document.getElementById('fitFitBtn'),
+  fitUndoBtn:       document.getElementById('fitUndoBtn'),
+  fitClearCompBtn:  document.getElementById('fitClearCompBtn'),
+  fitCompTable:     document.getElementById('fitCompTable'),
+  fitCompEditor:    document.getElementById('fitCompEditor'),
+  fitShowRegionBtn: document.getElementById('fitShowRegionBtn'),
+  fitShowCurveBtn:  document.getElementById('fitShowCurveBtn'),
+  fitShowComponentsBtn: document.getElementById('fitShowComponentsBtn'),
+  fitShowBgBtn:     document.getElementById('fitShowBgBtn'),
+  fitShowCentreBtn: document.getElementById('fitShowCentreBtn'),
+  fitLabelOffset:   document.getElementById('fitLabelOffset'),
+  fitLabelOffsetX:  document.getElementById('fitLabelOffsetX'),
+  fitLabelFontSize: document.getElementById('fitLabelFontSize'),
+  fitShowResidBtn:  document.getElementById('fitShowResidBtn'),
+  fitInLegendBtn:   document.getElementById('fitInLegendBtn'),
+  fitActiveOnlyBtn: document.getElementById('fitActiveOnlyBtn'),
+  fitActiveResult:  document.getElementById('fitActiveResult'),
+  fitAllResults:    document.getElementById('fitAllResults'),
+  fitCopyBtn:       document.getElementById('fitCopyBtn'),
+  fitExportBtn:     document.getElementById('fitExportBtn'),
+  fitCopyFallback:  document.getElementById('fitCopyFallback'),
+};
+
+// ══════════════════════════════════════════
+// Tabs
+// ══════════════════════════════════════════
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(btn.dataset.tab).classList.add('active');
+  });
+});
+
+// ══════════════════════════════════════════
+// Collapsible sidebar sections
+// ══════════════════════════════════════════
+document.querySelectorAll('.sb-sec-hdr').forEach(hdr => {
+  hdr.addEventListener('click', () => hdr.closest('.sb-sec').classList.toggle('closed'));
+});
+
+// ══════════════════════════════════════════
+// Sidebar collapse
+// ══════════════════════════════════════════
+els.collapseBtn.addEventListener('click', () => {
+  const c = els.sidebar.classList.toggle('collapsed');
+  els.collapseBtn.textContent = c ? '›' : '‹';
+  setTimeout(() => Plotly.Plots.resize(els.plot), 60);
+});
+
+// ══════════════════════════════════════════
+// Sidebar resize drag
+// ══════════════════════════════════════════
+{
+  let dragging = false, startX = 0, startW = 0;
+  els.resizeHandle.addEventListener('mousedown', e => {
+    dragging = true; startX = e.clientX; startW = els.sidebar.offsetWidth;
+    els.resizeHandle.classList.add('active');
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+  });
+  document.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    const w = Math.max(200, Math.min(480, startW + (e.clientX - startX)));
+    els.sidebar.style.width = w + 'px';
+  });
+  document.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    els.resizeHandle.classList.remove('active');
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+    Plotly.Plots.resize(els.plot);
+  });
+}
+
+// ══════════════════════════════════════════
+// Toggle buttons
+// ══════════════════════════════════════════
+function setupToggle(btn, key, onToggle) {
+  btn.addEventListener('click', () => {
+    state[key] = !state[key];
+    btn.classList.toggle('on', state[key]);
+    if (onToggle) onToggle(state[key]);
+    plotAll();
+  });
+}
+setupToggle(els.normaliseBtn, 'normalise', on => {
+  if(on && state.normalisePoint){
+    state.normalisePoint = false;
+    els.normalisePointBtn.classList.remove('on');
+    els.normalisePointRow.style.display = 'none';
+  }
+});
+els.normalisePointBtn.addEventListener('click', () => {
+  state.normalisePoint = !state.normalisePoint;
+  els.normalisePointBtn.classList.toggle('on', state.normalisePoint);
+  els.normalisePointRow.style.display = state.normalisePoint ? 'block' : 'none';
+  if(state.normalisePoint && state.normalise){
+    state.normalise = false;
+    els.normaliseBtn.classList.remove('on');
+  }
+  plotAll();
+});
+els.normalisePointVal.addEventListener('input',  plotAll);
+els.normalisePointVal.addEventListener('change', plotAll);
+setupToggle(els.showMarkersBtn,    'showMarkers');
+setupToggle(els.showFrameBtn,      'showFrame');
+setupToggle(els.logXBtn,           'logX');
+setupToggle(els.logYBtn,           'logY');
+setupToggle(els.useGlobalXTrimBtn, 'useGlobalXTrim', on => {
+  if (on) {
+    const hasMin = parseNum(els.globalXMin.value) !== null;
+    const hasMax = parseNum(els.globalXMax.value) !== null;
+    if (!hasMin && !hasMax) seedGlobalTrim();
+  }
+});
+
+// ══════════════════════════════════════════
+// Theme
+// ══════════════════════════════════════════
+function applyTheme(theme) {
+  state.theme = theme;
+  document.documentElement.setAttribute('data-theme', theme);
+  els.themeToggleBtn.textContent = theme === 'light' ? '🌙 Dark' : '☀ Light';
+  plotAll();
+}
+els.themeToggleBtn.addEventListener('click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark'));
+els.replotBtn.addEventListener('click', plotAll);
+
+// ══════════════════════════════════════════
+// Utilities
+// ══════════════════════════════════════════
+function setStatus(msg) { els.statusBar.textContent = msg; }
+function parseNum(v) { if (v===''||v==null) return null; const n=Number(v); return isFinite(n)?n:null; }
+function escHtml(v) { return String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'); }
+function norm01(vals) {
+  if (!vals.length) return [];
+  const mn=Math.min(...vals), mx=Math.max(...vals);
+  return mn===mx ? vals.map(()=>0) : vals.map(v=>(v-mn)/(mx-mn));
+}
+
+function normToPoint(x, vals, refX) {
+  // Find index of nearest X to refX
+  let bestIdx=0, bestDist=Infinity;
+  for(let i=0;i<x.length;i++){
+    const d=Math.abs(x[i]-refX);
+    if(d<bestDist){bestDist=d;bestIdx=i;}
+  }
+  const refVal=vals[bestIdx];
+  if(refVal===0) return vals.slice(); // avoid divide-by-zero
+  return vals.map(v=>v/refVal);
+}
+
+// ══════════════════════════════════════════
+// Parsing
+// ══════════════════════════════════════════
+function sniffDelim(text) {
+  const lines = text.split(/\r?\n/).filter(l=>l.trim()).slice(0,12);
+  if (!lines.length) return null;
+  const cands=['\t',',',';',' '];
+  const scored = cands.map(d=>{
+    const counts=lines.map(l=>d===' '?l.trim().split(/\s+/).length:l.split(d).length);
+    return {d,min:Math.min(...counts),spread:Math.max(...counts)-Math.min(...counts),mean:counts.reduce((a,b)=>a+b,0)/counts.length};
+  });
+  scored.sort((a,b)=>b.min-a.min||a.spread-b.spread||b.mean-a.mean);
+  return scored[0].min>1?scored[0].d:null;
+}
+
+function guessDataStart(text) {
+  const lines=text.split(/\r?\n/);
+  for (let i=0;i<lines.length;i++) if(lines[i].includes('Begin Spectral Data')) return i+1;
+  for (let i=0;i<lines.length;i++) {
+    const l=lines[i].trim(); if(!l) continue;
+    const parts=l.replace(/,/g,' ').split(/\s+/).slice(0,3);
+    if(parts.filter(p=>p!==''&&isFinite(Number(p))).length>=2) return i;
+  }
+  return 0;
+}
+
+function splitLine(line,dc) {
+  if(dc==='Whitespace') return line.trim().split(/\s+/);
+  if(dc==='Tab') return line.split('\t');
+  if(dc==='Comma') return line.split(',');
+  if(dc==='Semicolon') return line.split(';');
+  const a=sniffDelim(line);
+  if(a==='\t') return line.split('\t');
+  if(a===',') return line.split(',');
+  if(a===';') return line.split(';');
+  return line.trim().split(/\s+/);
+}
+
+function parseTable(text,skip,dc,hasHeader) {
+  const lines=text.split(/\r?\n/);
+  if(skip>=lines.length) return {columns:[],rows:[]};
+  const body=lines.slice(skip).filter(l=>l.trim()!=='');
+  if(!body.length) return {columns:[],rows:[]};
+  let adc=dc;
+  if(dc==='Auto'){
+    const g=sniffDelim(body.slice(0,12).join('\n'));
+    adc=g==='\t'?'Tab':g===','?'Comma':g===';'?'Semicolon':'Whitespace';
+  }
+  const split=body.map(l=>splitLine(l,adc));
+  const nonEmpty=split.filter(r=>r.some(p=>String(p).trim()!==''));
+  if(!nonEmpty.length) return {columns:[],rows:[]};
+  const maxC=Math.max(...nonEmpty.map(r=>r.length));
+  const padded=nonEmpty.map(r=>{while(r.length<maxC)r.push('');return r.map(v=>String(v).trim());});
+  const columns=hasHeader?padded[0].map((n,i)=>n||`col_${i}`):Array.from({length:maxC},(_,i)=>`col_${i}`);
+  const rows=hasHeader?padded.slice(1):padded;
+  return {columns,rows};
+}
+
+function extractXY(table,wCol,iCol) {
+  const xi=table.columns.indexOf(wCol),yi=table.columns.indexOf(iCol);
+  if(xi<0||yi<0) return {x:[],y:[]};
+  const x=[],y=[];
+  for(const row of table.rows){
+    const xv=Number(row[xi]),yv=Number(row[yi]);
+    if(isFinite(xv)&&isFinite(yv)){x.push(xv);y.push(yv);}
+  }
+  const pairs=x.map((v,i)=>({x:v,y:y[i]})).sort((a,b)=>a.x-b.x);
+  return {x:pairs.map(p=>p.x),y:pairs.map(p=>p.y)};
+}
+
+function trimXY(x,y,mn,mx) {
+  const tx=[],ty=[];
+  for(let i=0;i<x.length;i++){
+    if(mn!==null&&x[i]<mn) continue;
+    if(mx!==null&&x[i]>mx) continue;
+    tx.push(x[i]);ty.push(y[i]);
+  }
+  return {x:tx,y:ty};
+}
+
+function expandRange(mn,mx) {
+  if(!isFinite(mn)||!isFinite(mx)) return null;
+  if(mn===mx) return [mn-1,mx+1];
+  const pad=Math.max(1,(mx-mn)*0.01);
+  return [mn-pad,mx+pad];
+}
+
+// Format a number for CSV output; null/undefined → empty string
+function fmtNum(v,dec){
+  if(v===null||v===undefined||!isFinite(v)) return '';
+  return dec===0?String(Math.round(v)):v.toFixed(dec);
+}
+// Quote a CSV cell only if it contains a comma, quote, or newline
+function csvCell(v){
+  const s=String(v??'');
+  return s.includes(',')||s.includes('"')||s.includes('\n')
+    ?`"${s.replace(/"/g,'""')}"`:s;
+}
+
+// ══════════════════════════════════════════
+// Data helpers
+// ══════════════════════════════════════════
+// Extract XY for a file object, applying current trim settings
+function getTraceXY(f) {
+  const t=parseTable(f.text,f.skipRows,f.delimiter,f.hasHeader);
+  if(t.columns.length<2) return null;
+  const wc=f.wavelengthCol||t.columns[0];
+  const ic=f.intensityCol||t.columns[1]||t.columns[0];
+  const xy=extractXY(t,wc,ic);
+  if(!xy.x.length) return null;
+  const tmn=state.useGlobalXTrim?parseNum(els.globalXMin.value):(f.xMin??null);
+  const tmx=state.useGlobalXTrim?parseNum(els.globalXMax.value):(f.xMax??null);
+  const tr=trimXY(xy.x,xy.y,tmn,tmx);
+  return tr.x.length?tr:null;
+}
+
+// ══════════════════════════════════════════
+// Gaussian fitting engine (Levenberg–Marquardt; checked against scipy.optimize.curve_fit)
+// ══════════════════════════════════════════
+// peakfit.js: Gaussian peak fitting by Levenberg–Marquardt, plus model-free peak metrics.
+// No dependencies. Works in the browser (window.PeakFit) and in Node (module.exports).
+(function (root) {
+  'use strict';
+
+  const FWHM_PER_SIGMA = 2 * Math.sqrt(2 * Math.LN2); // 2.354820...
+
+  // ---- small linear algebra helpers -------------------------------------------------
+  function solve(A, b) {
+    // Gaussian elimination with partial pivoting. A is n×n (array of rows), b length n.
+    const n = b.length;
+    const M = A.map((row, i) => row.slice().concat([b[i]]));
+    for (let c = 0; c < n; c++) {
+      let piv = c;
+      for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r;
+      if (Math.abs(M[piv][c]) < 1e-300) return null;
+      [M[c], M[piv]] = [M[piv], M[c]];
+      for (let r = c + 1; r < n; r++) {
+        const f = M[r][c] / M[c][c];
+        for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
+      }
+    }
+    const x = new Array(n).fill(0);
+    for (let r = n - 1; r >= 0; r--) {
+      let s = M[r][n];
+      for (let k = r + 1; k < n; k++) s -= M[r][k] * x[k];
+      x[r] = s / M[r][r];
+    }
+    return x;
+  }
+
+  function invert(A) {
+    const n = A.length;
+    const cols = [];
+    for (let j = 0; j < n; j++) {
+      const e = new Array(n).fill(0); e[j] = 1;
+      const c = solve(A, e);
+      if (!c) return null;
+      cols.push(c);
+    }
+    return A.map((_, i) => cols.map(c => c[i]));
+  }
+
+  // ---- shapes: parameters are (height, center, hwhm, ...) ------------------------------
+  // Ported from dev/multipeak-engine/multipeak_engine_prototype.py. height can be negative
+  // (a dip) when the component's sign is -1; everything else about a shape is sign-agnostic.
+  const LN2 = Math.LN2;
+  const SQRT_PI_LN2 = Math.sqrt(Math.PI / LN2);
+
+  function valGaussian(x, p) { const u = (x - p[1]) / p[2]; return p[0] * Math.exp(-LN2 * u * u); }
+  function valLorentzian(x, p) { const u = (x - p[1]) / p[2]; return p[0] / (1 + u * u); }
+  function valPseudoVoigt(x, p) {
+    const h = p[0], c = p[1], w = p[2], eta = p[3];
+    const u2 = ((x - c) / w) ** 2;
+    return h * (eta / (1 + u2) + (1 - eta) * Math.exp(-LN2 * u2));
+  }
+  function valSplitGaussian(x, p) {
+    const h = p[0], c = p[1], wl = p[2], wr = p[3];
+    const w = x < c ? wl : wr;
+    const u = (x - c) / w;
+    return h * Math.exp(-LN2 * u * u);
+  }
+  const SHAPES = {
+    gaussian:      { label: 'Gaussian',      n: 3, value: valGaussian },
+    lorentzian:    { label: 'Lorentzian',    n: 3, value: valLorentzian },
+    pseudovoigt:   { label: 'Pseudo-Voigt',  n: 4, value: valPseudoVoigt },
+    splitgaussian: { label: 'Split Gaussian', n: 4, value: valSplitGaussian },
+  };
+  const SHAPE_NAMES = Object.keys(SHAPES);
+
+  function fwhmOf(shape, p) { return shape === 'splitgaussian' ? p[2] + p[3] : 2 * p[2]; }
+  function fwhmGradOf(shape, n) {
+    if (shape === 'splitgaussian') return [0, 0, 1, 1];
+    const g = new Array(n).fill(0); g[2] = 2; return g;
+  }
+  function areaOf(shape, p) {
+    if (shape === 'gaussian') return p[0] * p[2] * SQRT_PI_LN2;
+    if (shape === 'lorentzian') return p[0] * p[2] * Math.PI;
+    if (shape === 'pseudovoigt') { const [h, , w, eta] = p; return h * w * (eta * Math.PI + (1 - eta) * SQRT_PI_LN2); }
+    const [h, , wl, wr] = p; return h * SQRT_PI_LN2 * (wl + wr) / 2; // splitgaussian
+  }
+  function areaGradOf(shape, p) {
+    if (shape === 'gaussian') return [p[2] * SQRT_PI_LN2, 0, p[0] * SQRT_PI_LN2];
+    if (shape === 'lorentzian') return [p[2] * Math.PI, 0, p[0] * Math.PI];
+    if (shape === 'pseudovoigt') {
+      const [h, , w, eta] = p;
+      return [w * (eta * Math.PI + (1 - eta) * SQRT_PI_LN2), 0, h * (eta * Math.PI + (1 - eta) * SQRT_PI_LN2), h * w * (Math.PI - SQRT_PI_LN2)];
+    }
+    const [h, , wl, wr] = p; // splitgaussian
+    return [SQRT_PI_LN2 * (wl + wr) / 2, 0, h * SQRT_PI_LN2 / 2, h * SQRT_PI_LN2 / 2];
+  }
+
+  function median(arr) {
+    const s = arr.slice().sort((a, b) => a - b), n = s.length;
+    return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2;
+  }
+  function isClose(a, b) { return Number.isFinite(b) && Math.abs(a - b) <= 1e-8 + 1e-5 * Math.abs(b); }
+
+  // ---- the model: a background polynomial plus a list of components, all fitted together ----
+  // Persistent: every fit starts from the model's current parameter values, never from scratch.
+  // Ported from Model in the prototype — see that file for the derivation of each step.
+  function Model(x, y, ranges, bgOrder, weighting) {
+    const idx = [];
+    for (let i = 0; i < x.length; i++) {
+      for (let r = 0; r < ranges.length; r++) { if (x[i] >= ranges[r][0] && x[i] <= ranges[r][1]) { idx.push(i); break; } }
+    }
+    this.x = idx.map(i => x[i]); this.y = idx.map(i => y[i]);
+    this.lo = Math.min(...this.x); this.hi = Math.max(...this.x);
+    this.xm = 0.5 * (this.lo + this.hi); this.xs = 0.5 * (this.hi - this.lo);
+    const sortedX = this.x.slice().sort((a, b) => a - b);
+    const diffs = []; for (let i = 1; i < sortedX.length; i++) diffs.push(sortedX[i] - sortedX[i - 1]);
+    this.dx = diffs.length ? median(diffs) : 1;
+    this.weighting = weighting;
+    this.sig = weighting === 'poisson' ? this.y.map(v => Math.sqrt(Math.max(v, 1))) : this.y.map(() => 1);
+    this.comps = [];
+    if (bgOrder < 0) {
+      this.bg = { p: [], free: [] };
+    } else {
+      const k = Math.max(2, Math.floor(this.x.length / 20));
+      const yl = median(this.y.slice(0, k)), yr = median(this.y.slice(-k));
+      const b = new Array(bgOrder + 1).fill(0);
+      b[0] = 0.5 * (yl + yr);
+      if (bgOrder >= 1) b[1] = 0.5 * (yr - yl);
+      this.bg = { p: b, free: b.map(() => true) };
+    }
+  }
+
+  Model.prototype.backgroundAt = function (xVal, b) {
+    b = b || this.bg.p;
+    const u = (xVal - this.xm) / this.xs;
+    let v = 0, up = 1;
+    for (let i = 0; i < b.length; i++) { v += b[i] * up; up *= u; }
+    return v;
+  };
+  Model.prototype.valueAt = function (xVal, vec) {
+    const { b, ps } = this.unpack(vec);
+    let v = this.backgroundAt(xVal, b);
+    for (let k = 0; k < this.comps.length; k++) v += SHAPES[this.comps[k].shape].value(xVal, ps[k]);
+    return v;
+  };
+  // One component's own curve (no background) — for plotting the components separately.
+  Model.prototype.componentValueAt = function (k, xVal) {
+    const c = this.comps[k];
+    return SHAPES[c.shape].value(xVal, c.p);
+  };
+  Model.prototype.unpack = function (vec) {
+    if (vec == null) return { b: this.bg.p, ps: this.comps.map(c => c.p) };
+    const nb = this.bg.p.length, b = vec.slice(0, nb), ps = []; let i = nb;
+    for (const c of this.comps) { const n = c.p.length; ps.push(vec.slice(i, i + n)); i += n; }
+    return { b, ps };
+  };
+  Model.prototype.store = function (vec) {
+    const { b, ps } = this.unpack(vec);
+    this.bg.p = b.slice();
+    for (let k = 0; k < this.comps.length; k++) this.comps[k].p = ps[k].slice();
+  };
+  Model.prototype.allFlat = function () {
+    let p = this.bg.p.slice(), free = this.bg.free.slice();
+    let lb = this.bg.p.map(() => -Infinity), ub = this.bg.p.map(() => Infinity);
+    for (const c of this.comps) { p = p.concat(c.p); free = free.concat(c.free); lb = lb.concat(c.lb); ub = ub.concat(c.ub); }
+    return { p, free, lb, ub };
+  };
+  Model.prototype.chi2 = function (vec) {
+    let s = 0;
+    for (let i = 0; i < this.x.length; i++) { const r = (this.y[i] - this.valueAt(this.x[i], vec)) / this.sig[i]; s += r * r; }
+    return s;
+  };
+
+  // Physical bounds only, no neighbour constraints: height >= 0 for peaks / <= 0 for dips,
+  // centre inside the active span, each half-width between ~1 point and the whole active span.
+  Model.prototype.defaultBounds = function (shape, sign) {
+    const n = SHAPES[shape].n;
+    const lb = new Array(n).fill(-Infinity), ub = new Array(n).fill(Infinity);
+    if (sign > 0) lb[0] = 0; else ub[0] = 0;
+    lb[1] = this.lo; ub[1] = this.hi;
+    const wmin = 0.5 * this.dx, wmax = this.hi - this.lo;
+    lb[2] = wmin; ub[2] = wmax;
+    if (shape === 'splitgaussian') { lb[3] = wmin; ub[3] = wmax; }
+    if (shape === 'pseudovoigt') { lb[3] = 0; ub[3] = 1; }
+    return { lb, ub };
+  };
+
+  // Guess a new component from the residual (data minus the current model), sign-aligned so a
+  // genuine feature of the requested sign is a positive bump in r. Highest point -> centre and
+  // height (parabolic refinement); half-max crossings on each side -> half-width(s). If the
+  // highest point sits on the edge of the active range, that edge is trimmed back to the nearest
+  // local minimum and the search repeats, so a feature cut off by the range edge isn't mistaken
+  // for the true apex.
+  Model.prototype.guess = function (shape, sign, rng, smooth) {
+    const x = this.x, n = x.length;
+    let r = this.y.map((yv, i) => sign * (yv - this.valueAt(x[i])));
+    if (smooth == null) smooth = Math.max(1, Math.floor(n / 300));
+    if (smooth > 1) {
+      const padded = new Array(smooth).fill(r[0]).concat(r, new Array(smooth).fill(r[n - 1]));
+      const wlen = 2 * smooth + 1, sm = new Array(n);
+      for (let i = 0; i < n; i++) { let s = 0; for (let j = 0; j < wlen; j++) s += padded[i + j]; sm[i] = s / wlen; }
+      r = sm;
+    }
+    let a = 0, b = n - 1;
+    if (rng) {
+      const sel = []; for (let i = 0; i < n; i++) if (x[i] >= rng[0] && x[i] <= rng[1]) sel.push(i);
+      if (!sel.length) return null;
+      a = sel[0]; b = sel[sel.length - 1];
+    }
+    let i = a;
+    for (let iter = 0; iter < 4; iter++) {
+      i = a; let best = r[a];
+      for (let j = a + 1; j <= b; j++) if (r[j] > best) { best = r[j]; i = j; }
+      if (i === a) { let j = a; while (j < b && r[j + 1] <= r[j]) j++; a = j + 1; }
+      else if (i === b) { let j = b; while (j > a && r[j - 1] <= r[j]) j--; b = j - 1; }
+      else break;
+      if (a >= b) return null;
+    }
+    const h = r[i];
+    if (!(h > 0)) return null;
+    const walk = step => {
+      let j = i;
+      while (j > 0 && j < n - 1 && r[j + step] > h / 2) j += step;
+      if (!(j > 0 && j < n - 1) && r[j] > h / 2) return null;
+      const k = j + step;
+      if (!(k >= 0 && k < n)) return null;
+      return Math.abs((x[j] + (h / 2 - r[j]) * (x[k] - x[j]) / (r[k] - r[j])) - x[i]);
+    };
+    let hl = walk(-1), hr = walk(1);
+    const found = [hl, hr].filter(v => v != null);
+    let hw = found.length ? found.reduce((s, v) => s + v, 0) / found.length : (this.hi - this.lo) / 20;
+    hl = hl != null ? hl : hw; hr = hr != null ? hr : hw;
+    let c = x[i];
+    if (i > 0 && i < n - 1) {
+      const den = r[i - 1] - 2 * r[i] + r[i + 1];
+      if (den !== 0) { const d = 0.5 * (r[i - 1] - r[i + 1]) / den; if (Math.abs(d) <= 1) c = x[i] + d * (x[i + 1] - x[i - 1]) / 2; }
+    }
+    hw = Math.max(hw, this.dx);
+    let p;
+    if (shape === 'gaussian' || shape === 'lorentzian') p = [h, c, hw];
+    else if (shape === 'pseudovoigt') p = [h, c, hw, 0.5];
+    else p = [h, c, Math.max(hl, this.dx), Math.max(hr, this.dx)]; // splitgaussian
+    p[0] *= sign;
+    return p;
+  };
+
+  Model.prototype.add = function (shape, sign, p, rng) {
+    if (p == null) p = this.guess(shape, sign, rng);
+    if (p == null) return null;
+    const { lb, ub } = this.defaultBounds(shape, sign);
+    p = p.map((v, i) => Math.min(ub[i], Math.max(lb[i], v)));
+    this.comps.push({ shape, sign, p, free: p.map(() => true), lb, ub });
+    return this.comps.length - 1;
+  };
+
+  // Bounded Levenberg–Marquardt, after Levenberg (1944) and Marquardt (1963): minimise
+  // sum(((y-f)/sigma)^2) with a central-difference Jacobian. A free parameter sitting on a bound
+  // with the gradient pushing it further out is held for that iteration (active-set), so a pinned
+  // parameter doesn't block the step for every other parameter; the full vector is clipped to
+  // bounds after every accepted step. only: restrict to these component indices (plus background),
+  // freezing the rest — used to fit a newly-added component on its own before refitting everything.
+  Model.prototype.fit = function (only, maxIter) {
+    maxIter = maxIter || 500;
+    const all0 = this.allFlat();
+    let free = all0.free.slice();
+    const lb = all0.lb, ub = all0.ub;
+    if (only != null) {
+      const nb = this.bg.p.length;
+      const mask = free.map(() => false);
+      for (let i = 0; i < nb; i++) mask[i] = free[i];
+      let i = nb;
+      for (let k = 0; k < this.comps.length; k++) {
+        const n = this.comps[k].p.length;
+        if (only.indexOf(k) >= 0) for (let a = 0; a < n; a++) mask[i + a] = this.comps[k].free[a];
+        i += n;
+      }
+      free = mask;
+    }
+    let p = all0.p.map((v, i) => Math.min(ub[i], Math.max(lb[i], v)));
+    const fi = []; for (let i = 0; i < free.length; i++) if (free[i]) fi.push(i);
+    const x = this.x, y = this.y, s = this.sig, n = x.length, self = this;
+
+    function resid(v) { const r = new Array(n); for (let i = 0; i < n; i++) r[i] = (y[i] - self.valueAt(x[i], v)) / s[i]; return r; }
+    // The model is background + sum of independent components, so perturbing one parameter only
+    // changes the one additive term it belongs to — every other term is identical at +h and -h and
+    // cancels exactly in the central difference. Evaluating just the owning term (instead of the
+    // whole model, which valueAt would do) turns an O(points x params x components) Jacobian build
+    // into O(points x params): fitting stays fast as more components are added, not slower per one.
+    const nb = this.bg.p.length;
+    // Owning term (background, or component k at local offset) for every global parameter index,
+    // computed once per fit() call rather than per Jacobian column.
+    const owner = new Array(nb + this.comps.reduce((s2, c) => s2 + c.p.length, 0));
+    for (let i2 = 0; i2 < nb; i2++) owner[i2] = { bg: true };
+    { let acc = nb; for (let k = 0; k < this.comps.length; k++) { const plen = this.comps[k].p.length; for (let a2 = 0; a2 < plen; a2++) owner[acc + a2] = { bg: false, k, local: a2, len: plen, off: acc }; acc += plen; } }
+    function jac(v) {
+      const J = Array.from({ length: n }, () => new Array(fi.length));
+      for (let col = 0; col < fi.length; col++) {
+        const a = fi[col], h = 1e-6 * Math.max(Math.abs(v[a]), 1e-3), o = owner[a];
+        if (o.bg) {
+          const bp = v.slice(0, nb), bm = v.slice(0, nb); bp[a] += h; bm[a] -= h;
+          for (let i = 0; i < n; i++) J[i][col] = (self.backgroundAt(x[i], bp) - self.backgroundAt(x[i], bm)) / (2 * h) / s[i];
+        } else {
+          const pkp = v.slice(o.off, o.off + o.len), pkm = pkp.slice();
+          pkp[o.local] += h; pkm[o.local] -= h;
+          const shapeFn = SHAPES[self.comps[o.k].shape].value;
+          for (let i = 0; i < n; i++) J[i][col] = (shapeFn(x[i], pkp) - shapeFn(x[i], pkm)) / (2 * h) / s[i];
+        }
+      }
+      return J;
+    }
+
+    let r = resid(p), S = r.reduce((a, b) => a + b * b, 0), lambda = 1e-3, small = 0, it = 0;
+    for (it = 1; it <= maxIter; it++) {
+      const J = jac(p), m = fi.length;
+      const A = Array.from({ length: m }, () => new Array(m).fill(0)), g = new Array(m).fill(0);
+      for (let i = 0; i < n; i++) for (let a = 0; a < m; a++) {
+        g[a] += J[i][a] * r[i];
+        for (let b = a; b < m; b++) A[a][b] += J[i][a] * J[i][b];
+      }
+      for (let a = 0; a < m; a++) for (let b = 0; b < a; b++) A[a][b] = A[b][a];
+      const actIdx = [];
+      for (let a = 0; a < m; a++) {
+        const idx = fi[a];
+        const atLo = p[idx] <= lb[idx] && g[a] < 0, atHi = p[idx] >= ub[idx] && g[a] > 0;
+        if (!(atLo || atHi)) actIdx.push(a);
+      }
+      if (!actIdx.length) break;
+      const Aa = actIdx.map(a => actIdx.map(b => A[a][b])), ga = actIdx.map(a => g[a]);
+      const D = actIdx.map((a, ii) => Math.max(Aa[ii][ii], 1e-300));
+      let improved = false;
+      while (lambda < 1e15) {
+        const Aug = Aa.map((row, ii) => row.map((v, jj) => ii === jj ? v + lambda * D[ii] : v));
+        const d = solve(Aug, ga);
+        if (!d) { lambda *= 10; continue; }
+        const pn = p.slice();
+        actIdx.forEach((a, ii) => { pn[fi[a]] += d[ii]; });
+        for (let i = 0; i < pn.length; i++) pn[i] = Math.min(ub[i], Math.max(lb[i], pn[i]));
+        const rn = resid(pn), Sn = rn.reduce((a, b) => a + b * b, 0);
+        if (Number.isFinite(Sn) && Sn < S) {
+          const rel = (S - Sn) / Math.max(S, 1e-300);
+          p = pn; r = rn; S = Sn; lambda = Math.max(lambda / 10, 1e-12); improved = true;
+          small = rel < 1e-10 ? small + 1 : 0;
+          break;
+        }
+        lambda *= 10;
+      }
+      if (!improved || small >= 2) break;
+    }
+    this.store(p);
+
+    // Covariance on free parameters not pinned at a bound: S/(n-k) * (JᵀJ)⁻¹, restricted to the
+    // non-pinned columns. A pinned parameter's error (and anything derived from it) stays NaN —
+    // "at bound" is reported separately, not papered over with a number.
+    const J = jac(p), m = fi.length;
+    const use = []; for (let a = 0; a < m; a++) if (!(isClose(p[fi[a]], lb[fi[a]]) || isClose(p[fi[a]], ub[fi[a]]))) use.push(a);
+    const covFull = Array.from({ length: p.length }, () => new Array(p.length).fill(NaN));
+    if (use.length) {
+      const Ju = J.map(row => use.map(a => row[a]));
+      const JtJ = Array.from({ length: use.length }, () => new Array(use.length).fill(0));
+      for (let i = 0; i < n; i++) for (let a = 0; a < use.length; a++) for (let b = 0; b < use.length; b++) JtJ[a][b] += Ju[i][a] * Ju[i][b];
+      const inv = invert(JtJ);
+      if (inv) {
+        const dof = Math.max(n - fi.length, 1);
+        for (let a = 0; a < use.length; a++) for (let b = 0; b < use.length; b++) covFull[fi[use[a]]][fi[use[b]]] = inv[a][b] * S / dof;
+      }
+    }
+    this.cov = covFull;
+    this.err = covFull.map((row, i) => Number.isFinite(row[i]) ? Math.sqrt(Math.max(row[i], 0)) : NaN);
+    this.iterations = it; this.lambda = lambda;
+    return S;
+  };
+
+  Model.prototype.nfree = function () { return this.allFlat().free.filter(Boolean).length; };
+
+  Model.prototype.stats = function () {
+    const S = this.chi2(), n = this.x.length, k = this.nfree();
+    let mean = 0; for (const v of this.y) mean += v; mean /= n;
+    let sst = 0, ssres = 0;
+    for (let i = 0; i < n; i++) { sst += (this.y[i] - mean) ** 2; const d = this.y[i] - this.valueAt(this.x[i]); ssres += d * d; }
+    return { chi2: S, redchi2: S / Math.max(n - k, 1), r2: sst > 0 ? 1 - ssres / sst : NaN, bic: S + k * Math.log(n), aic: S + 2 * k, n, k };
+  };
+
+  // One row per component, sorted by centre: shape, sign, height/centre/FWHM/area with 1σ
+  // uncertainties (delta method for FWHM/area, since e.g. a split Gaussian's FWHM mixes two
+  // params), the raw parameter/bound/free arrays for the component table, and an at-bound flag
+  // per parameter.
+  // Tolerant of a model whose err/cov haven't been computed yet (e.g. right after a manual
+  // parameter edit, before the next Fit) — reports NaN uncertainty rather than throwing.
+  Model.prototype.report = function () {
+    const nb = this.bg.p.length; let i = nb; const out = [];
+    const err = this.err || new Array(this.allFlat().p.length).fill(NaN);
+    const cov = this.cov;
+    for (let compIndex = 0; compIndex < this.comps.length; compIndex++) {
+      const c = this.comps[compIndex];
+      const n = c.p.length, bIdx = i, e = err.slice(i, i + n); i += n;
+      const atBound = c.p.map((v, a) => isClose(v, c.lb[a]) || isClose(v, c.ub[a]));
+      const deltaErr = grad => {
+        if (!cov) return NaN;
+        let v = 0;
+        for (let a = 0; a < grad.length; a++) {
+          if (grad[a] === 0) continue;
+          for (let b = 0; b < grad.length; b++) {
+            if (grad[b] === 0) continue;
+            const cv = cov[bIdx + a][bIdx + b];
+            if (!Number.isFinite(cv)) return NaN;
+            v += grad[a] * cv * grad[b];
+          }
+        }
+        return Math.sqrt(Math.max(v, 0));
+      };
+      out.push({
+        compIndex, shape: c.shape, sign: c.sign, label: SHAPES[c.shape].label,
+        height: c.p[0], heightErr: e[0],
+        center: c.p[1], centerErr: e[1],
+        fwhm: fwhmOf(c.shape, c.p), fwhmErr: deltaErr(fwhmGradOf(c.shape, n)),
+        area: areaOf(c.shape, c.p), areaErr: deltaErr(areaGradOf(c.shape, c.p)),
+        params: c.p.slice(), err: e.slice(), lb: c.lb.slice(), ub: c.ub.slice(), free: c.free.slice(), atBound,
+      });
+    }
+    return out.sort((a, b) => a.center - b.center);
+  };
+
+  // One step: guess a component on the residual, fit it alone (background free, everything else
+  // frozen), then fit everything that is free. This is the core of adding a component.
+  function addAndFit(m, shape, sign, rng) {
+    const k = m.add(shape, sign, null, rng);
+    if (k == null) return null;
+    m.fit([k]);
+    m.fit();
+    return k;
+  }
+
+  // Repeat Add on the largest residual while BIC falls by more than 10 (strong evidence), up to
+  // maxPeaks. A convenience, not a substitute for looking at the plot and adding by range.
+  function autoAdd(m, shape, sign, maxPeaks, rng) {
+    maxPeaks = maxPeaks || 8;
+    if (!m.comps.length) m.fit();
+    let best = m.stats().bic;
+    for (let iter = 0; iter < maxPeaks; iter++) {
+      const savedComps = m.comps.map(c => ({ shape: c.shape, sign: c.sign, p: c.p.slice(), free: c.free.slice(), lb: c.lb.slice(), ub: c.ub.slice() }));
+      const savedBg = m.bg.p.slice();
+      const k = addAndFit(m, shape, sign, rng);
+      if (k == null) break;
+      const bic = m.stats().bic;
+      if (bic > best - 10) { m.comps = savedComps; m.bg.p = savedBg; m.fit(); break; }
+      best = bic;
+    }
+    return m;
+  }
+
+  // ---- model-free peak estimate, for suggesting an initial active range only ------------------
+  function directMetricsForWindow(xs, ys, baselineAt) {
+    const n = xs.length;
+    const yb = ys.map((y, i) => y - baselineAt(xs[i]));
+    let im = 0;
+    for (let i = 1; i < n; i++) if (yb[i] > yb[im]) im = i;
+    let peakX = xs[im];
+    if (im > 0 && im < n - 1) {
+      const a = yb[im - 1], b = yb[im], c = yb[im + 1], den = a - 2 * b + c;
+      if (den !== 0) { const d = 0.5 * (a - c) / den; if (Math.abs(d) <= 1) peakX = xs[im] + d * (xs[im + 1] - xs[im - 1]) / 2; }
+    }
+    const half = yb[im] / 2;
+    let left = null, right = null;
+    for (let i = im; i > 0; i--) if (yb[i - 1] <= half) { left = xs[i - 1] + (half - yb[i - 1]) * (xs[i] - xs[i - 1]) / (yb[i] - yb[i - 1]); break; }
+    for (let i = im; i < n - 1; i++) if (yb[i + 1] <= half) { right = xs[i] + (yb[i] - half) * (xs[i + 1] - xs[i]) / (yb[i] - yb[i + 1]); break; }
+    return { peakX, fwhm: left !== null && right !== null ? right - left : null };
+  }
+
+  // Suggest an active range: the tallest point in [searchLo, searchHi], ± `factor` × its measured
+  // FWHM — a convenience for a first range on a trace with one obvious feature, same rule as v01-v03.
+  function autoWindow(xAll, yAll, searchLo, searchHi, factor) {
+    factor = factor || 1.5;
+    const lo = searchLo ?? -Infinity, hi = searchHi ?? Infinity;
+    const xs = [], ys = [];
+    for (let i = 0; i < xAll.length; i++) if (xAll[i] >= lo && xAll[i] <= hi) { xs.push(xAll[i]); ys.push(yAll[i]); }
+    if (xs.length < 5) return null;
+    const sorted = ys.slice().sort((a, b) => a - b);
+    const floor = sorted[Math.floor(sorted.length * 0.1)];
+    const d = directMetricsForWindow(xs, ys, () => floor);
+    const w = d.fwhm || (xs[xs.length - 1] - xs[0]) / 10;
+    return [Math.max(d.peakX - factor * w, xAll[0]), Math.min(d.peakX + factor * w, xAll[xAll.length - 1])];
+  }
+
+  root.PeakFit = {
+    Model, addAndFit, autoAdd, autoWindow, fwhmOf, areaOf,
+    shapes: SHAPE_NAMES.map(name => ({ name, label: SHAPES[name].label })),
+  };
+})(window);
+
+// ══════════════════════════════════════════
+// Peak fit helpers
+// ══════════════════════════════════════════
+// Plotly's default colourway, used so fit curves and windows match the trace they belong to
+const PLOTLY_COLORWAY = ['#1f77b4','#ff7f0e','#2ca02c','#d62728','#9467bd','#8c564b','#e377c2','#7f7f7f','#bcbd22','#17becf'];
+
+// Colour for a file's trace: the user's colour, otherwise the colourway slot by visible order
+function traceColour(f){
+  if(f.color) return f.color;
+  const vis = state.files.filter(ff => ff.visible);
+  const i = vis.indexOf(f);
+  return PLOTLY_COLORWAY[(i < 0 ? 0 : i) % PLOTLY_COLORWAY.length];
+}
+
+function hexA(hex, a){
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if(!m) return `rgba(127,127,127,${a})`;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+// The display transform plotAll applies to a trace, as yDisplay = a·y + b, so fit curves overlay correctly
+function normTransform(x, y){
+  if(state.normalise){
+    let mn = Infinity, mx = -Infinity;
+    for(const v of y){ if(v < mn) mn = v; if(v > mx) mx = v; }
+    return mn === mx ? {a:0, b:0} : {a:1/(mx-mn), b:-mn/(mx-mn)};
+  }
+  const refX = parseNum(els.normalisePointVal.value);
+  if(state.normalisePoint && refX !== null){
+    let bi = 0, bd = Infinity;
+    for(let i = 0; i < x.length; i++){ const d = Math.abs(x[i]-refX); if(d < bd){ bd = d; bi = i; } }
+    const rv = y[bi];
+    return rv === 0 ? {a:1, b:0} : {a:1/rv, b:0};
+  }
+  return {a:1, b:0};
+}
+
+const SHAPE_LABEL_MAP = { gaussian:'Gaussian', lorentzian:'Lorentzian', pseudovoigt:'Pseudo-Voigt', splitgaussian:'Split Gaussian' };
+const SHAPE_NAMES_UI = Object.keys(SHAPE_LABEL_MAP);
+const PARAM_LABELS = {
+  gaussian: ['Height','Centre','HWHM'],
+  lorentzian: ['Height','Centre','HWHM'],
+  pseudovoigt: ['Height','Centre','HWHM','Mixing η'],
+  splitgaussian: ['Height','Centre','HWHM (blue)','HWHM (red)'],
+};
+
+// ── Peak fit model (v04): one persistent Model per trace ──
+// f.fitModel is the serialisable spec (ranges, weighting, background, components' current values);
+// f._model is the live PeakFit.Model built from it. plotAll only ever reads f._model — it never
+// fits. A fit (or Add, Auto add, Undo, an edited value, a change of ranges/background) mutates
+// f._model directly; syncSpecFromModel(f) then copies its current state back into f.fitModel so a
+// session save captures it.
+function defaultFitModel(){
+  return { ranges: [], weighting: 'auto', background: { order: 0, p: [], free: [] }, components: [] };
+}
+function hasFitModel(f){ return !!(f && f.fitModel && f.fitModel.ranges.length); }
+
+// Migrate a v01-v03 session's per-file fitX1/fitX2 (+ fitPeakSeeds in v03) into a v04 fitModel.
+// v03 seeds become components guessed within ±(half the gap to their neighbours), then fit —
+// v01/v02 (no seeds, "auto single peak") become one range with one auto-added component.
+function migrateLegacyFitModel(nf, rawF, sessionFitShape){
+  const fm = defaultFitModel();
+  if(rawF.fitX1 == null || rawF.fitX2 == null || rawF.fitX1 === rawF.fitX2) return fm;
+  const lo = Math.min(rawF.fitX1, rawF.fitX2), hi = Math.max(rawF.fitX1, rawF.fitX2);
+  fm.ranges = [[lo, hi]];
+  const tr = getTraceXY(nf);
+  if(!tr) return fm;
+  const shapeMap = { gaussian:'gaussian', lorentzian:'lorentzian', pseudovoigt:'pseudovoigt', asymgaussian:'splitgaussian', auto:'gaussian' };
+  const shape = shapeMap[sessionFitShape] || 'gaussian';
+  // Auto-resolved weighting (not the old engine's always-unweighted fit): a v03 session with
+  // several seeded peaks is exactly the case unweighted least squares handles badly — migrating
+  // it should give the better behaviour of the new engine, not reproduce the old failure mode.
+  fm.weighting = 'auto';
+  const m = new PeakFit.Model(tr.x, tr.y, fm.ranges, 0, resolveWeighting(tr, fm));
+  const seeds = Array.isArray(rawF.fitPeakSeeds) && rawF.fitPeakSeeds.length ? rawF.fitPeakSeeds.slice().sort((a,b)=>a-b) : null;
+  if(seeds){
+    seeds.forEach((seedX, i) => {
+      const leftGap = i > 0 ? seedX - seeds[i-1] : seedX - lo;
+      const rightGap = i < seeds.length-1 ? seeds[i+1] - seedX : hi - seedX;
+      const half = Math.min(leftGap, rightGap) / 2 || (hi-lo) / 20;
+      PeakFit.addAndFit(m, shape, +1, [seedX-half, seedX+half]);
+    });
+  } else {
+    PeakFit.addAndFit(m, shape, +1, null);
+  }
+  fm.background = { order: m.bg.p.length-1, p: m.bg.p.slice(), free: m.bg.free.slice() };
+  fm.components = m.comps.map(c => ({ shape:c.shape, sign:c.sign, p:c.p.slice(), free:c.free.slice() }));
+  return fm;
+}
+
+// 'auto': counting statistics (sqrt(y)) when every active point looks like raw counts (a whole
+// number), otherwise unweighted — same rule the engine itself uses.
+function resolveWeighting(tr, spec){
+  if(spec.weighting !== 'auto') return spec.weighting;
+  for(let i = 0; i < tr.x.length; i++){
+    for(const [lo,hi] of spec.ranges){
+      if(tr.x[i] < lo || tr.x[i] > hi) continue;
+      if(!Number.isFinite(tr.y[i]) || Math.abs(tr.y[i] - Math.round(tr.y[i])) > 1e-6) return 'none';
+      break;
+    }
+  }
+  return 'poisson';
+}
+
+// Rebuild the live model from the spec + the trace's current data — only on a structural change
+// (ranges, background order, weighting) or first use, never on every plotAll.
+function rebuildModel(f){
+  const spec = f.fitModel;
+  if(!spec || !spec.ranges.length){ f._model = null; return null; }
+  const tr = getTraceXY(f);
+  if(!tr){ f._model = null; return null; }
+  const weighting = resolveWeighting(tr, spec);
+  const m = new PeakFit.Model(tr.x, tr.y, spec.ranges, spec.background.order, weighting);
+  if(spec.background.p && spec.background.p.length === m.bg.p.length){
+    m.bg.p = spec.background.p.slice();
+    m.bg.free = spec.background.free.slice();
+  }
+  for(const c of spec.components){
+    const { lb, ub } = m.defaultBounds(c.shape, c.sign);
+    m.comps.push({ shape: c.shape, sign: c.sign, p: c.p.slice(), free: c.free.slice(), lb, ub });
+  }
+  // Populate uncertainties for the carried-over values straight away (0 LM iterations: this
+  // evaluates the Jacobian/covariance at the current parameters without re-optimizing anything —
+  // a freshly loaded or rebuilt model shouldn't show blank uncertainties until the next Fit click).
+  if(m.comps.length) m.fit(null, 0);
+  m._history = [];
+  f._model = m;
+  if(els.fitWeightingInfo) els.fitWeightingInfo.textContent = spec.weighting === 'auto'
+    ? `Auto resolved to ${weighting === 'poisson' ? '√y (counts)' : 'no'} weighting for this trace.`
+    : `Using ${weighting === 'poisson' ? '√y (counts)' : 'no'} weighting.`;
+  return m;
+}
+
+function getModel(f){
+  if(!f) return null;
+  if(!f.fitModel) f.fitModel = defaultFitModel();
+  if(!f._model) rebuildModel(f);
+  return f._model;
+}
+
+function syncSpecFromModel(f){
+  const m = f._model; if(!m || !f.fitModel) return;
+  f.fitModel.background = { order: m.bg.p.length - 1, p: m.bg.p.slice(), free: m.bg.free.slice() };
+  f.fitModel.components = m.comps.map(c => ({ shape: c.shape, sign: c.sign, p: c.p.slice(), free: c.free.slice() }));
+}
+
+// After a structural change: capture whatever the live model currently holds, then rebuild fresh.
+function restructureModel(f){
+  syncSpecFromModel(f);
+  rebuildModel(f);
+}
+
+// ── Undo: a shallow history of {background, components, err, cov} kept on the live model ──
+function snapshotModel(m){
+  return {
+    bgP: m.bg.p.slice(),
+    comps: m.comps.map(c => ({ shape: c.shape, sign: c.sign, p: c.p.slice(), free: c.free.slice(), lb: c.lb.slice(), ub: c.ub.slice() })),
+    err: m.err ? m.err.slice() : null,
+    cov: m.cov ? m.cov.map(row => row.slice()) : null,
+  };
+}
+function pushHistory(f){
+  const m = f._model; if(!m) return;
+  m._history = m._history || [];
+  m._history.push(snapshotModel(m));
+  if(m._history.length > 20) m._history.shift();
+}
+function canUndo(f){ const m = f && f._model; return !!(m && m._history && m._history.length); }
+function undoModel(f){
+  const m = f._model; if(!canUndo(f)) return false;
+  const snap = m._history.pop();
+  m.bg.p = snap.bgP; m.comps = snap.comps; m.err = snap.err; m.cov = snap.cov;
+  syncSpecFromModel(f);
+  return true;
+}
+
+// ── Pick mode: drag or click-click, for either adding an active range or adding one component ──
+function enterRangePickMode(){
+  exitAddPickMode(false);
+  state.fitPickMode = 'range'; state.fitPickStep = 1; state.fitPickX1 = null;
+  els.fitPickBtn.classList.add('on');
+  els.fitPickBtn.textContent = '✕ Cancel pick';
+  els.plot.classList.add('pick-active');
+  plotAll();
+}
+function exitRangePickMode(replot){
+  const was = state.fitPickMode === 'range';
+  if(was){ state.fitPickMode = null; state.fitPickStep = 0; state.fitPickX1 = null; }
+  els.fitPickBtn.classList.remove('on');
+  els.fitPickBtn.textContent = '⊕ Pick from plot';
+  els.plot.classList.remove('pick-active');
+  if(replot && was) plotAll();
+}
+function enterAddPickMode(){
+  const f = getActive();
+  if(!f){ setStatus('Select a trace first.'); return; }
+  if(!hasFitModel(f)){ setStatus('Add an active range first.'); return; }
+  exitRangePickMode(false);
+  state.fitPickMode = 'add'; state.fitPickStep = 1; state.fitPickX1 = null;
+  els.fitAddInRangeBtn.classList.add('on');
+  els.fitAddInRangeBtn.textContent = '✕ Cancel pick';
+  els.plot.classList.add('pick-active');
+  plotAll();
+}
+function exitAddPickMode(replot){
+  const was = state.fitPickMode === 'add';
+  if(was){ state.fitPickMode = null; state.fitPickStep = 0; state.fitPickX1 = null; }
+  els.fitAddInRangeBtn.classList.remove('on');
+  els.fitAddInRangeBtn.textContent = '⊕ Add in range…';
+  els.plot.classList.remove('pick-active');
+  if(replot && was) plotAll();
+}
+
+// Returns a status message; the caller sets it AFTER plotAll(), since plotAll ends by setting its
+// own generic "Plotting N trace(s)" status, which would otherwise overwrite a more specific one.
+function addRangeTo(f, a, b){
+  const lo = Math.round(Math.min(a,b)*100)/100, hi = Math.round(Math.max(a,b)*100)/100;
+  if(!f.fitModel) f.fitModel = defaultFitModel();
+  f.fitModel.ranges.push([lo, hi]);
+  f.fitModel.ranges.sort((r1,r2) => r1[0]-r2[0]);
+  restructureModel(f);
+  return `Range ${lo.toFixed(2)} – ${hi.toFixed(2)} nm added for ${f.traceName||f.name}.`;
+}
+
+// Returns a status message; see addRangeTo for why the caller sets it after plotAll().
+function addComponentInRange(f, a, b){
+  const m = getModel(f); if(!m) return 'Add an active range first.';
+  pushHistory(f);
+  const k = PeakFit.addAndFit(m, state.fitNewShape, state.fitNewSign, [Math.min(a,b), Math.max(a,b)]);
+  syncSpecFromModel(f);
+  if(k == null) return 'No feature of that sign found in that range.';
+  state.fitSelectedComp = k;
+  return `Added ${SHAPE_LABEL_MAP[state.fitNewShape]} at ${m.comps[k].p[1].toFixed(2)} nm.`;
+}
+
+// Bind Plotly events (re-called after each plot)
+function bindPlotEvents(){
+  try{ els.plot.removeAllListeners('plotly_click'); els.plot.removeAllListeners('plotly_selected'); }catch(e){}
+  els.plot.on('plotly_selected', function(ev){
+    if(!state.fitPickMode || !ev || !ev.range || !ev.range.x) return;
+    const f = getActive(); if(!f) return;
+    const [a, b] = ev.range.x;
+    if(!(Math.abs(b-a) > 0)) return;
+    let msg;
+    if(state.fitPickMode === 'range'){ msg = addRangeTo(f, a, b); exitRangePickMode(false); }
+    else { msg = addComponentInRange(f, a, b); exitAddPickMode(false); }
+    syncFitInputs(); plotAll(); setStatus(msg);
+  });
+  els.plot.on('plotly_click', function(data){
+    if(!state.fitPickMode) return;
+    let xVal = null;
+    if(data.points && data.points.length){
+      xVal = Number(data.points[0].x);
+    } else if(data.event){
+      const e = data.event, fl = els.plot._fullLayout;
+      if(fl && fl.xaxis){
+        const rect = els.plot.getBoundingClientRect();
+        const px = e.clientX - rect.left;
+        const ml = fl.margin.l, wd = fl.width - fl.margin.l - fl.margin.r;
+        if(px >= ml && px <= ml + wd){ const ra = fl.xaxis.range; xVal = ra[0] + (px-ml)/wd*(ra[1]-ra[0]); }
+      }
+    }
+    if(xVal === null || !isFinite(xVal)) return;
+    const f = getActive(); if(!f) return;
+    if(state.fitPickStep === 1){
+      state.fitPickX1 = xVal; state.fitPickStep = 2;
+      plotAll();
+    } else if(xVal !== state.fitPickX1){
+      let msg;
+      if(state.fitPickMode === 'range'){ msg = addRangeTo(f, state.fitPickX1, xVal); exitRangePickMode(false); }
+      else { msg = addComponentInRange(f, state.fitPickX1, xVal); exitAddPickMode(false); }
+      syncFitInputs(); plotAll(); setStatus(msg);
+    }
+  });
+}
+
+// ── Active ranges list ──
+function renderRangeList(){
+  const f = getActive();
+  const ranges = f && f.fitModel ? f.fitModel.ranges : [];
+  if(!f){ els.fitRangeList.innerHTML = '<div class="range-info">No trace selected.</div>'; }
+  else if(!ranges.length){ els.fitRangeList.innerHTML = '<div class="range-info">No active ranges yet. Pick from the plot, or type λ start/end and Add.</div>'; }
+  else {
+    els.fitRangeList.innerHTML = ranges.map((r,i) => `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:2px 0;font-size:11px;font-family:var(--mono);">
+        <span>${r[0].toFixed(2)} – ${r[1].toFixed(2)} nm</span>
+        <button class="sb-btn" data-range-idx="${i}" style="flex:none;width:22px;height:20px;padding:0;">✕</button>
+      </div>`).join('');
+  }
+  const dis = !f;
+  [els.fitX1, els.fitX2, els.fitPickBtn, els.fitAddRangeBtn, els.fitAutoWindowBtn].forEach(el => el.disabled = dis);
+  els.fitClearRangesBtn.disabled = dis || !ranges.length;
+}
+els.fitRangeList.addEventListener('click', e => {
+  const btn = e.target.closest('button[data-range-idx]'); if(!btn) return;
+  const f = getActive(); if(!f) return;
+  f.fitModel.ranges.splice(Number(btn.dataset.rangeIdx), 1);
+  restructureModel(f);
+  syncFitInputs(); plotAll();
+});
+
+// ── Trace ⇄ fit tab sync ──
+function syncFitInputs(){
+  const sel = els.fitTraceSelect;
+  sel.innerHTML = '';
+  if(!state.files.length){
+    const o = document.createElement('option'); o.value = '-1'; o.textContent = '— load files first —'; sel.appendChild(o);
+  }
+  state.files.forEach((f, i) => {
+    const o = document.createElement('option');
+    o.value = String(i); o.textContent = (f.traceName||f.name) + (f.visible ? '' : ' (hidden)');
+    sel.appendChild(o);
+  });
+  sel.value = String(state.activeIndex);
+  const f = getActive();
+  if(f && !f.fitModel) f.fitModel = defaultFitModel();
+  els.fitBgOrder.value = f ? String(f.fitModel.background.order) : '0';
+  els.fitWeighting.value = f ? f.fitModel.weighting : 'auto';
+  const dis = !f;
+  [els.fitBgOrder, els.fitWeighting, els.fitAddInRangeBtn, els.fitAddResidualBtn, els.fitAutoAddBtn, els.fitFitBtn, els.fitClearCompBtn].forEach(el => el.disabled = dis);
+  els.fitUndoBtn.disabled = !canUndo(f);
+  renderRangeList();
+}
+
+function setNewShape(shape){
+  state.fitNewShape = shape;
+  els.fitShapeGaussianBtn.classList.toggle('on', shape === 'gaussian');
+  els.fitShapeLorentzianBtn.classList.toggle('on', shape === 'lorentzian');
+  els.fitShapeVoigtBtn.classList.toggle('on', shape === 'pseudovoigt');
+  els.fitShapeSplitBtn.classList.toggle('on', shape === 'splitgaussian');
+}
+function setNewSign(sign){
+  state.fitNewSign = sign;
+  els.fitSignPeakBtn.classList.toggle('on', sign > 0);
+  els.fitSignDipBtn.classList.toggle('on', sign < 0);
+}
+
+// ── Formatting ──
+function errDigits(e){
+  // Two significant figures on the uncertainty; between 2 and 4 decimals
+  if(!isFinite(e) || e <= 0) return 2;
+  return Math.min(4, Math.max(2, 1 - Math.floor(Math.log10(e))));
+}
+function fmtPm(v, e){ const d = errDigits(e); return `${fmtNum(v,d)}<span class="pm"> ± ${fmtNum(e,d)}</span>`; }
+function fmtCounts(v){ return isFinite(v) ? Math.round(v).toLocaleString('en-AU') : '–'; }
+
+// ── Component table + editor ──
+function renderCompTable(){
+  const f = getActive();
+  const m = f ? f._model : null;
+  const rep = m ? m.report() : [];
+  if(!f){ els.fitCompTable.innerHTML = '<div class="range-info">No trace selected.</div>'; return; }
+  if(!rep.length){ els.fitCompTable.innerHTML = '<div class="range-info">No components yet.</div>'; return; }
+  els.fitCompTable.innerHTML = `<div class="int-wrap"><table class="int-table fit-table">
+    <thead><tr><th></th><th>Shape</th><th>Centre</th><th>FWHM</th><th>Height</th><th></th></tr></thead>
+    <tbody>${rep.map(c => `<tr data-comp-idx="${c.compIndex}"${c.compIndex === state.fitSelectedComp ? ' class="active"' : ''}>
+      <td>${c.sign > 0 ? '+' : '−'}</td>
+      <td>${escHtml(c.label)}</td>
+      <td>${fmtPm(c.center, c.centerErr)}</td>
+      <td>${fmtNum(c.fwhm, 3)}</td>
+      <td>${fmtCounts(c.height)}${c.atBound.some(Boolean) ? ' <span title="at least one parameter is at its bound">⚠</span>' : ''}</td>
+      <td><button class="sb-btn" data-del-idx="${c.compIndex}" style="width:22px;height:20px;padding:0;">✕</button></td>
+    </tr>`).join('')}</tbody></table></div>`;
+}
+els.fitCompTable.addEventListener('click', e => {
+  const f = getActive(); if(!f || !f._model) return;
+  const del = e.target.closest('button[data-del-idx]');
+  if(del){
+    pushHistory(f);
+    const idx = Number(del.dataset.delIdx);
+    f._model.comps.splice(idx, 1);
+    if(state.fitSelectedComp === idx) state.fitSelectedComp = -1;
+    else if(state.fitSelectedComp > idx) state.fitSelectedComp--;
+    syncSpecFromModel(f);
+    plotAll();
+    return;
+  }
+  const row = e.target.closest('tr[data-comp-idx]'); if(!row) return;
+  state.fitSelectedComp = Number(row.dataset.compIdx);
+  plotAll();
+});
+
+// Convert a component's raw params from one shape to another: height and centre carry over
+// unchanged, a single half-width maps to/from a split pair by averaging/duplicating, and
+// Pseudo-Voigt's mixing η defaults to 0.5 when converting in from a shape that doesn't have one.
+function convertShapeParams(oldShape, newShape, p){
+  const h = p[0], c = p[1];
+  const w = oldShape === 'splitgaussian' ? (p[2] + p[3]) / 2 : p[2];
+  if(newShape === 'gaussian' || newShape === 'lorentzian') return [h, c, w];
+  if(newShape === 'pseudovoigt') return [h, c, w, oldShape === 'pseudovoigt' ? p[3] : 0.5];
+  return [h, c, oldShape === 'splitgaussian' ? p[2] : w, oldShape === 'splitgaussian' ? p[3] : w]; // splitgaussian
+}
+
+function renderCompEditor(){
+  const f = getActive();
+  const m = f ? f._model : null;
+  if(!m || state.fitSelectedComp < 0 || state.fitSelectedComp >= m.comps.length){
+    els.fitCompEditor.innerHTML = '';
+    return;
+  }
+  const c = m.comps[state.fitSelectedComp];
+  const labels = PARAM_LABELS[c.shape];
+  els.fitCompEditor.innerHTML = `
+    <div class="proc-label" style="margin-top:10px">Editing component (${c.sign > 0 ? 'peak' : 'dip'})</div>
+    <div class="form-row">
+      <label>Shape</label>
+      <select data-shape-select>
+        ${SHAPE_NAMES_UI.map(s => `<option value="${s}"${s === c.shape ? ' selected' : ''}>${SHAPE_LABEL_MAP[s]}</option>`).join('')}
+      </select>
+    </div>
+    ${c.p.map((v,i) => `
+      <div class="grid2" style="align-items:center;margin-bottom:4px;">
+        <label style="font-size:11px;color:var(--muted);">${labels[i]}</label>
+        <div style="display:flex;gap:4px;align-items:center;">
+          <input type="number" step="any" data-param-idx="${i}" value="${v}" style="flex:1" />
+          <label style="display:flex;align-items:center;gap:3px;font-size:10px;color:var(--muted);white-space:nowrap;">
+            <input type="checkbox" data-free-idx="${i}" ${c.free[i] ? 'checked' : ''} /> free
+          </label>
+        </div>
+      </div>`).join('')}
+    <div class="range-info">Changing shape here converts and refits just this component (then everything). The "Shape for new components" selector above only applies to the next component you add.</div>
+  `;
+}
+els.fitCompEditor.addEventListener('change', e => {
+  const f = getActive(); if(!f || !f._model) return;
+  const m = f._model, c = m.comps[state.fitSelectedComp]; if(!c) return;
+  const shapeSelect = e.target.closest('select[data-shape-select]');
+  const paramInput = e.target.closest('input[data-param-idx]');
+  const freeInput = e.target.closest('input[data-free-idx]');
+  if(shapeSelect){
+    const newShape = shapeSelect.value;
+    if(newShape === c.shape) return;
+    pushHistory(f);
+    const newP = convertShapeParams(c.shape, newShape, c.p);
+    const { lb, ub } = m.defaultBounds(newShape, c.sign);
+    c.shape = newShape;
+    c.p = newP.map((v,i) => Math.min(ub[i], Math.max(lb[i], v)));
+    c.free = c.p.map(() => true);
+    c.lb = lb; c.ub = ub;
+    m.fit([state.fitSelectedComp]);
+    m.fit();
+    syncSpecFromModel(f);
+    plotAll();
+    setStatus(`Changed to ${SHAPE_LABEL_MAP[newShape]} and refit.`);
+  } else if(paramInput){
+    const i = Number(paramInput.dataset.paramIdx);
+    const v = parseNum(paramInput.value);
+    if(v == null) return;
+    pushHistory(f);
+    c.p[i] = Math.min(c.ub[i], Math.max(c.lb[i], v));
+    m.err = null; m.cov = null; // stale until the next Fit
+    syncSpecFromModel(f);
+    plotAll();
+  } else if(freeInput){
+    const i = Number(freeInput.dataset.freeIdx);
+    pushHistory(f);
+    c.free[i] = freeInput.checked;
+    syncSpecFromModel(f);
+    plotAll();
+  }
+});
+
+// ── Fit statistics ──
+function renderFitStats(){
+  const act = getActive();
+  const m = act ? act._model : null;
+  const head = act ? `<div class="fit-name"><span class="fit-dot" style="background:${traceColour(act)}"></span><span>${escHtml(act.traceName||act.name)}</span></div>` : '';
+  if(!act){
+    els.fitActiveResult.innerHTML = '<div class="range-info">Load files, then add an active range.</div>';
+    els.fitCopyBtn.disabled = els.fitExportBtn.disabled = true;
+    return;
+  }
+  if(!m){
+    els.fitActiveResult.innerHTML = head + '<div class="range-info">No active range yet. Pick from the plot or add a typed range.</div>';
+    els.fitCopyBtn.disabled = els.fitExportBtn.disabled = true;
+    return;
+  }
+  const s = m.stats(), rep = m.report();
+  const anyAtBound = rep.some(c => c.atBound.some(Boolean));
+  els.fitActiveResult.innerHTML = head + `
+    <dl class="fit-readout">
+      <dt>Weighting</dt><dd>${m.weighting === 'poisson' ? '√y (counts)' : 'none'}</dd>
+      <dt>χ²</dt><dd>${fmtNum(s.chi2, 1)}</dd>
+      <dt>Reduced χ²</dt><dd class="big">${fmtNum(s.redchi2, 3)}</dd>
+      <dt>R²</dt><dd>${fmtNum(s.r2, 5)}</dd>
+      <dt>BIC</dt><dd>${fmtNum(s.bic, 1)}</dd>
+      <dt>Points / free params</dt><dd>${s.n} / ${s.k}</dd>
+      <dt>Iterations</dt><dd>${m.iterations != null ? m.iterations : '–'}</dd>
+      <dt>Components</dt><dd>${rep.length}</dd>
+    </dl>
+    ${anyAtBound ? '<div class="fit-warn">⚠ one or more parameters are at a bound — see the component table.</div>' : ''}
+    ${!rep.length ? '<div class="range-info">Add a component: in range, at the largest residual, or Auto add.</div>' : ''}
+  `;
+
+  // All traces: one row per component across every loaded file, so there's always a single table
+  // to look at and export, not just the selected trace's own components.
+  const allRows = [];
+  state.files.forEach((f, i) => {
+    const fm = getModel(f);
+    if(!fm) return;
+    fm.report().forEach(c => allRows.push({f, i, c}));
+  });
+  if(!allRows.length){
+    els.fitAllResults.innerHTML = '<div class="range-info">No components fitted yet.</div>';
+  } else {
+    els.fitAllResults.innerHTML = `<div class="int-wrap"><table class="int-table fit-table">
+      <thead><tr><th>Trace</th><th>Shape</th><th>Centre</th><th>FWHM</th><th>Height</th></tr></thead>
+      <tbody>${allRows.map(({f, i, c}) => `<tr data-idx="${i}"${i === state.activeIndex ? ' class="active"' : ''}>
+        <td title="${escHtml(f.traceName||f.name)}"><span class="fit-dot" style="background:${traceColour(f)};display:inline-block;margin-right:5px;vertical-align:-1px"></span>${escHtml(f.traceName||f.name)}</td>
+        <td>${c.sign > 0 ? '+' : '−'} ${escHtml(c.label)}</td>
+        <td>${fmtPm(c.center, c.centerErr)}</td><td>${fmtNum(c.fwhm, 3)}</td><td>${fmtCounts(c.height)}</td></tr>`).join('')}
+      </tbody></table></div>`;
+  }
+  els.fitCopyBtn.disabled = els.fitExportBtn.disabled = !allRows.length;
+}
+els.fitAllResults.addEventListener('click', e => {
+  const row = e.target.closest('tr[data-idx]'); if(!row) return;
+  state.activeIndex = Number(row.dataset.idx);
+  loadActive(); refreshFileList(); syncFitInputs(); plotAll();
+});
+
+const FIT_CSV_HEAD = ['Trace','Sign','Shape','Centre (nm)','Centre 1σ (nm)','FWHM (nm)',
+  'Height (counts)','Height 1σ (counts)','Area (counts·nm)','Area 1σ (counts·nm)','At bound',
+  'Weighting','Chi2','Reduced chi2','R2','BIC','Points','Free params'];
+
+function fitTableRows(){
+  const rows = [];
+  for(const f of state.files){
+    const m = getModel(f); if(!m) continue;
+    const s = m.stats();
+    for(const c of m.report()){
+      rows.push([f.traceName||f.name, c.sign > 0 ? 'peak' : 'dip', SHAPE_LABEL_MAP[c.shape] || c.shape,
+        fmtNum(c.center,4), fmtNum(c.centerErr,4), fmtNum(c.fwhm,4),
+        fmtNum(c.height,2), fmtNum(c.heightErr,2), fmtNum(c.area,2), fmtNum(c.areaErr,2),
+        c.atBound.some(Boolean) ? 'yes' : '',
+        m.weighting === 'poisson' ? 'sqrt(y)' : 'none',
+        fmtNum(s.chi2,2), fmtNum(s.redchi2,3), fmtNum(s.r2,6), fmtNum(s.bic,1), s.n, s.k]);
+    }
+  }
+  return rows;
+}
+
+// ══════════════════════════════════════════
+// UI helpers
+// ══════════════════════════════════════════
+function fillSel(el,vals,sel) {
+  el.innerHTML='';
+  vals.forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;el.appendChild(o);});
+  el.value=vals.includes(sel)?sel:(vals[0]||'');
+}
+
+function getActive() {
+  return state.activeIndex>=0&&state.activeIndex<state.files.length?state.files[state.activeIndex]:null;
+}
+
+// Drag-reorder state
+let dragSrcIndex = -1;
+
+function refreshFileList() {
+  els.fileList.innerHTML='';
+  state.files.forEach((f,i)=>{
+    const d=document.createElement('div');
+    d.className=`file-item${i===state.activeIndex?' active':''}`;
+    d.draggable=true;
+
+    // ── Drag handle (6-dot grip) ──
+    const handle=document.createElement('div');
+    handle.className='drag-handle';
+    for(let r=0;r<3;r++){handle.appendChild(document.createElement('span'));}
+    // Dragging must start from the handle
+    handle.addEventListener('mousedown', ()=>{ d.draggable=true; });
+
+    // ── Colour swatch ──
+    const swatch=document.createElement('div');
+    swatch.className='colour-swatch';
+    swatch.title='Click to change trace colour';
+    swatch.style.background=f.color||'transparent';
+    const colorPicker=document.createElement('input');
+    colorPicker.type='color';
+    colorPicker.value=f.color||'#4f8ef7';
+    colorPicker.addEventListener('input', e=>{
+      e.stopPropagation();
+      f.color=e.target.value;
+      swatch.style.background=e.target.value;
+      plotAll();
+    });
+    colorPicker.addEventListener('click', e=>e.stopPropagation());
+    swatch.appendChild(colorPicker);
+
+    // ── Content wrapper ──
+    const content=document.createElement('div');
+    content.className='file-item-content';
+
+    // Filename row
+    const nameEl=document.createElement('div');
+    nameEl.className='file-item-name';
+    nameEl.textContent=f.name;
+
+    // Trace name row — double-click to edit inline
+    const traceWrap=document.createElement('div');
+    traceWrap.style.marginTop='2px';
+
+    const traceEl=document.createElement('div');
+    traceEl.className='file-item-trace';
+    traceEl.textContent=f.traceName+(f.visible?'':' · hidden');
+    traceEl.title='Double-click to rename';
+
+    const hintEl=document.createElement('div');
+    hintEl.className='file-item-hint';
+    hintEl.textContent='double-click to rename · drag to reorder';
+
+    traceEl.addEventListener('dblclick', e=>{
+      e.stopPropagation();
+      d.draggable=false; // prevent drag triggering during text edit
+      const input=document.createElement('input');
+      input.className='trace-name-edit';
+      input.value=f.traceName;
+      traceWrap.replaceChild(input,traceEl);
+      input.focus();
+      input.select();
+
+      function commit(){
+        const val=input.value.trim()||f.name;
+        f.traceName=val;
+        if(state.activeIndex===i) els.traceName.value=val;
+        traceEl.textContent=val+(f.visible?'':' · hidden');
+        traceWrap.replaceChild(traceEl,input);
+        d.draggable=true;
+        plotAll();
+      }
+      input.addEventListener('blur', commit);
+      input.addEventListener('keydown', e=>{
+        if(e.key==='Enter'){e.preventDefault();commit();}
+        if(e.key==='Escape'){traceWrap.replaceChild(traceEl,input);d.draggable=true;}
+      });
+    });
+
+    traceWrap.appendChild(traceEl);
+    traceWrap.appendChild(hintEl);
+    content.appendChild(nameEl);
+    content.appendChild(traceWrap);
+
+    // Click to select (not during inline edit, not during drag)
+    d.addEventListener('click', e=>{
+      if(e.target.classList.contains('trace-name-edit')) return;
+      state.activeIndex=i;loadActive();refreshFileList();plotAll();
+    });
+
+    // ── Drag events ──
+    d.addEventListener('dragstart', e=>{
+      dragSrcIndex=i;
+      d.classList.add('dragging');
+      e.dataTransfer.effectAllowed='move';
+      e.dataTransfer.setData('text/plain', i); // required for Firefox
+    });
+
+    d.addEventListener('dragend', ()=>{
+      d.classList.remove('dragging');
+      document.querySelectorAll('.file-item').forEach(el=>{
+        el.classList.remove('drag-over-top','drag-over-bottom');
+      });
+    });
+
+    d.addEventListener('dragover', e=>{
+      e.preventDefault();
+      e.dataTransfer.dropEffect='move';
+      // Show indicator above or below based on cursor position
+      document.querySelectorAll('.file-item').forEach(el=>{
+        el.classList.remove('drag-over-top','drag-over-bottom');
+      });
+      if(i===dragSrcIndex) return;
+      const rect=d.getBoundingClientRect();
+      const mid=rect.top+rect.height/2;
+      d.classList.add(e.clientY<mid?'drag-over-top':'drag-over-bottom');
+    });
+
+    d.addEventListener('dragleave', ()=>{
+      d.classList.remove('drag-over-top','drag-over-bottom');
+    });
+
+    d.addEventListener('drop', e=>{
+      e.preventDefault();
+      d.classList.remove('drag-over-top','drag-over-bottom');
+      if(dragSrcIndex<0||dragSrcIndex===i) return;
+
+      // Remember which file object is currently active
+      const activeFile=getActive();
+
+      // Determine insert position (above or below target)
+      const rect=d.getBoundingClientRect();
+      const mid=rect.top+rect.height/2;
+      let insertAt = e.clientY<mid ? i : i+1;
+
+      // Splice the dragged item out and re-insert
+      const [moved]=state.files.splice(dragSrcIndex,1);
+      if(insertAt>dragSrcIndex) insertAt--;
+      state.files.splice(insertAt,0,moved);
+
+      // Restore activeIndex by finding the same file object
+      state.activeIndex=activeFile ? state.files.indexOf(activeFile) : -1;
+
+      dragSrcIndex=-1;
+      refreshFileList();
+      plotAll();
+    });
+
+    d.appendChild(handle);
+    d.appendChild(swatch);
+    d.appendChild(content);
+    els.fileList.appendChild(d);
+  });
+  const hf=state.files.length>0,ha=state.activeIndex>=0;
+  els.clearFilesBtn.disabled=!hf;
+  els.removeFileBtn.disabled=!hf||!ha;
+  els.previewBtn.disabled=!ha;
+  els.applySettingsBtn.disabled=!ha;
+  syncFitInputs();
+}
+
+function updatePreview(table,name) {
+  if(!table.columns.length){
+    els.previewMeta.textContent=`${name}: no tabular data parsed`;
+    els.previewBox.value=''; return;
+  }
+  els.previewMeta.textContent=`${name}: ${table.rows.length} rows · ${table.columns.length} cols`;
+  els.previewBox.value=[table.columns.join('\t'),...table.rows.slice(0,20).map(r=>r.join('\t'))].join('\n');
+}
+
+function loadActive() {
+  const f=getActive();
+  if(!f){
+    els.traceName.value='';els.skipRows.value=0;els.delimiter.value='Auto';
+    els.hasHeader.checked=false;els.visible.checked=true;
+    els.xMin.value='';els.xMax.value='';
+    els.xRangeInfo.textContent='Full range: —';els.useFullRangeBtn.disabled=true;
+    fillSel(els.wavelengthCol,[],''  );fillSel(els.intensityCol,[],''  );
+    els.previewMeta.textContent='No file selected.';els.previewBox.value='';
+    return;
+  }
+  els.traceName.value=f.traceName;els.skipRows.value=f.skipRows;
+  els.delimiter.value=f.delimiter;els.hasHeader.checked=f.hasHeader;els.visible.checked=f.visible;
+  const t=parseTable(f.text,f.skipRows,f.delimiter,f.hasHeader);
+  fillSel(els.wavelengthCol,t.columns,f.wavelengthCol||t.columns[0]||'');
+  fillSel(els.intensityCol, t.columns,f.intensityCol||t.columns[1]||t.columns[0]||'');
+  const wc=els.wavelengthCol.value||t.columns[0]||null;
+  const ic=els.intensityCol.value||t.columns[1]||t.columns[0]||null;
+  const xy=wc&&ic?extractXY(t,wc,ic):{x:[],y:[]};
+  if(xy.x.length){
+    const fmn=Math.min(...xy.x),fmx=Math.max(...xy.x);
+    els.xRangeInfo.textContent=`Full range: ${fmn} – ${fmx}`;
+    els.useFullRangeBtn.disabled=false;
+    els.xMin.value=f.xMin??fmn;els.xMax.value=f.xMax??fmx;
+  } else {
+    els.xMin.value='';els.xMax.value='';
+    els.xRangeInfo.textContent='Full range: —';els.useFullRangeBtn.disabled=true;
+  }
+  updatePreview(t,f.name);
+  // Expand-to-traces: show if active file has more than one non-X column
+  const _xc = f.wavelengthCol || t.columns[0] || '';
+  const _yCols = t.columns.filter(c => c !== _xc);
+  if (_yCols.length > 1) {
+    els.expandSection.style.display = '';
+    els.expandColList.innerHTML = _yCols.map(col => {
+      const id = 'ecb_' + col.replace(/[^a-z0-9]/gi,'_');
+      return `<label class="check-row"><input type="checkbox" class="expand-col-cb" id="${id}" value="${col}" checked /> ${col}</label>`;
+    }).join('');
+  } else {
+    els.expandSection.style.display = 'none';
+    els.expandColList.innerHTML = '';
+  }
+}
+
+function applyActive() {
+  const f=getActive(); if(!f) return;
+  f.traceName=(els.traceName.value||f.name).trim()||f.name;
+  f.skipRows=Math.max(0,Number(els.skipRows.value||0));
+  f.delimiter=els.delimiter.value;f.hasHeader=els.hasHeader.checked;f.visible=els.visible.checked;f.rightAxis=els.rightAxis.checked;
+  const t=parseTable(f.text,f.skipRows,f.delimiter,f.hasHeader);
+  fillSel(els.wavelengthCol,t.columns,els.wavelengthCol.value);
+  fillSel(els.intensityCol, t.columns,els.intensityCol.value);
+  f.wavelengthCol=els.wavelengthCol.value||t.columns[0]||null;
+  f.intensityCol =els.intensityCol.value||t.columns[1]||t.columns[0]||null;
+  const xy=f.wavelengthCol&&f.intensityCol?extractXY(t,f.wavelengthCol,f.intensityCol):{x:[],y:[]};
+  if(xy.x.length){
+    const fmn=Math.min(...xy.x),fmx=Math.max(...xy.x);
+    let xn=parseNum(els.xMin.value),xx=parseNum(els.xMax.value);
+    if(xn!==null&&xn<fmn)xn=fmn;if(xx!==null&&xx>fmx)xx=fmx;
+    if(xn!==null&&xx!==null&&xn>xx){const tmp=xn;xn=xx;xx=tmp;}
+    f.xMin=xn;f.xMax=xx;
+    els.xMin.value=xn??fmn;els.xMax.value=xx??fmx;
+    els.xRangeInfo.textContent=`Full range: ${fmn} – ${fmx}`;
+    els.useFullRangeBtn.disabled=false;
+  } else {
+    f.xMin=null;f.xMax=null;els.xMin.value='';els.xMax.value='';
+    els.xRangeInfo.textContent='Full range: —';els.useFullRangeBtn.disabled=true;
+  }
+  updatePreview(t,f.name);refreshFileList();
+}
+
+function expandToTraces() {
+  const f = getActive(); if (!f) return;
+  const t = parseTable(f.text, f.skipRows, f.delimiter, f.hasHeader);
+  const wc = f.wavelengthCol || t.columns[0] || null;
+  const checked = Array.from(
+    els.expandColList.querySelectorAll('.expand-col-cb:checked')
+  ).map(cb => cb.value);
+  if (!checked.length) { setStatus('No columns selected to expand.'); return; }
+  const basename = f.name.replace(/\.csv$/i, '');
+  const newEntries = checked.map(col => ({
+    name:         f.name,
+    text:         f.text,
+    skipRows:     f.skipRows,
+    delimiter:    f.delimiter,
+    hasHeader:    f.hasHeader,
+    wavelengthCol: wc,
+    intensityCol:  col,
+    traceName:    `${basename} · ${col}`,
+    visible:      true,
+    rightAxis:    false,
+    color:        null,
+    xMin:         f.xMin,
+    xMax:         f.xMax,
+    fitModel:     defaultFitModel(), // a different Y column needs its own ranges/components
+  }));
+  const idx = state.activeIndex;
+  state.files.splice(idx, 1, ...newEntries);
+  state.activeIndex = idx;
+  refreshFileList(); loadActive(); plotAll();
+  setStatus(`Expanded into ${newEntries.length} trace(s).`);
+}
+
+function seedGlobalTrim(){
+  const f=getActive();if(!f)return;
+  const t=parseTable(f.text,f.skipRows,f.delimiter,f.hasHeader);
+  if(t.columns.length<2)return;
+  const wc=f.wavelengthCol||t.columns[0],ic=f.intensityCol||t.columns[1]||t.columns[0];
+  const xy=extractXY(t,wc,ic);if(!xy.x.length)return;
+  els.globalXMin.value=f.xMin??Math.min(...xy.x);
+  els.globalXMax.value=f.xMax??Math.max(...xy.x);
+}
+
+// ══════════════════════════════════════════
+// Aspect ratio (CSS-based, no fixed px)
+// ══════════════════════════════════════════
+function applyAspectRatio(ar) {
+  const map={'1:1':'1/1','4:3':'4/3','16:9':'16/9','3:2':'3/2','21:9':'21/9'};
+  if(map[ar]){
+    els.plotWrap.classList.add('has-ratio');
+    els.plotWrap.style.aspectRatio=map[ar];
+    els.plotWrap.style.maxHeight='calc(100vh - 42px)';
+  } else {
+    els.plotWrap.classList.remove('has-ratio');
+    els.plotWrap.style.aspectRatio='';
+    els.plotWrap.style.maxHeight='';
+  }
+}
+
+// ══════════════════════════════════════════
+// Legend position
+// ══════════════════════════════════════════
+function legPos(pos){
+  const m={
+    'top right':   {x:1,y:1,xanchor:'right',yanchor:'top'},
+    'top left':    {x:0,y:1,xanchor:'left',yanchor:'top'},
+    'bottom right':{x:1,y:0,xanchor:'right',yanchor:'bottom'},
+    'bottom left': {x:0,y:0,xanchor:'left',yanchor:'bottom'},
+    'right':       {x:1.02,y:0.5,xanchor:'left',yanchor:'middle'},
+    'left':        {x:-0.02,y:0.5,xanchor:'right',yanchor:'middle'},
+    'middle right':{x:1,y:0.5,xanchor:'right',yanchor:'middle'},
+    'middle left': {x:0,y:0.5,xanchor:'left',yanchor:'middle'},
+  };
+  return m[pos]||m['top right'];
+}
+
+// ══════════════════════════════════════════
+// Plot
+// ══════════════════════════════════════════
+function plotAll(){
+  const traces=[];let plotted=0,pxMn=null,pxMx=null;
+  const lw=Math.max(1,Number(els.lineWidth.value||2));
+  let gxMn=parseNum(els.globalXMin.value),gxMx=parseNum(els.globalXMax.value);
+  if(gxMn!==null&&gxMx!==null&&gxMn>gxMx){const t=gxMn;gxMn=gxMx;gxMx=t;}
+
+  const cs=getComputedStyle(document.documentElement),cv=k=>cs.getPropertyValue(k).trim();
+  const plotPaper=cv('--plot-paper'),plotBg=cv('--plot-bg'),
+        plotGrid=cv('--plot-grid'),plotLine=cv('--plot-line'),
+        plotFont=cv('--plot-font'),plotLegBg=cv('--plot-legend-bg');
+
+  const titleSz=Math.max(6,Number(els.titleFontSize.value||15));
+  const axisSz =Math.max(6,Number(els.axisFontSize.value||12));
+  const tickSz =Math.max(6,Number(els.tickFontSize.value||11));
+  const legSz  =Math.max(6,Number(els.legendFontSize.value||11));
+
+  for(const f of state.files){
+    if(!f.visible) continue;
+    const t=parseTable(f.text,f.skipRows,f.delimiter,f.hasHeader);
+    if(t.columns.length<2) continue;
+    const wc=f.wavelengthCol||t.columns[0];
+    const ic=f.intensityCol||t.columns[1]||t.columns[0];
+    const xy=extractXY(t,wc,ic);if(!xy.x.length) continue;
+    const tmn=state.useGlobalXTrim?gxMn:(f.xMin??null);
+    const tmx=state.useGlobalXTrim?gxMx:(f.xMax??null);
+    const tr=trimXY(xy.x,xy.y,tmn,tmx);if(!tr.x.length) continue;
+    const txmn=Math.min(...tr.x),txmx=Math.max(...tr.x);
+    pxMn=pxMn===null?txmn:Math.min(pxMn,txmn);
+    pxMx=pxMx===null?txmx:Math.max(pxMx,txmx);
+    const traceColor=traceColour(f);
+    const refX=parseNum(els.normalisePointVal.value);
+    let traceY=tr.y;
+    if(state.normalise) traceY=norm01(tr.y);
+    else if(state.normalisePoint && refX!==null) traceY=normToPoint(tr.x,tr.y,refX);
+    {
+      traces.push({
+        x:tr.x,y:traceY,
+        mode:state.showMarkers?'lines+markers':'lines',
+        name:f.traceName||f.name,
+        line:{width:lw,color:traceColor},
+        marker:{size:5,color:traceColor},
+        type:'scatter',
+        yaxis:f.rightAxis?'y2':'y',
+      });
+      plotted++;
+    }
+  }
+
+  const hasRightAxis=state.files.some(f=>f.visible&&f.rightAxis);
+
+  // Scale right margin with font size so the label always fits
+  const rightMargin=hasRightAxis?Math.max(70, axisSz*4+30):30;
+
+  applyAspectRatio(els.aspectRatio.value);
+
+  const layout={
+    title:{text:els.plotTitle.value||'Peak fits',font:{size:titleSz,color:plotFont}},
+    paper_bgcolor:plotPaper,plot_bgcolor:plotBg,
+    font:{family:'IBM Plex Sans, sans-serif',color:plotFont},
+    xaxis:{
+      title:{text:els.xAxisLabel.value||'Wavelength',font:{size:axisSz}},
+      tickfont:{size:tickSz},zeroline:false,
+      type:state.logX?'log':'linear',
+      showline:true,linecolor:plotLine,linewidth:1,
+      gridcolor:plotGrid,mirror:state.showFrame?(hasRightAxis?false:'allticks'):false,
+      ticks:'outside',tickcolor:plotLine,
+    },
+    yaxis:{
+      title:{text:state.normalise?'Normalised intensity (0–1)':state.normalisePoint?'Normalised intensity':(els.yAxisLabel.value||'Intensity'),font:{size:axisSz}},
+      tickfont:{size:tickSz},zeroline:false,
+      type:state.logY?'log':'linear',
+      showline:true,linecolor:plotLine,linewidth:1,
+      gridcolor:plotGrid,
+      mirror:state.showFrame&&!hasRightAxis?'allticks':false,
+      ticks:'outside',tickcolor:plotLine,
+    },
+    yaxis2:hasRightAxis?{
+      title:{text:''},  // suppressed — drawn as annotation so we can rotate it
+      tickfont:{size:tickSz},zeroline:false,
+      type:state.logY?'log':'linear',
+      showline:true,linecolor:plotLine,linewidth:1,
+      gridcolor:'rgba(0,0,0,0)',
+      ticks:'outside',tickcolor:plotLine,
+      overlaying:'y',side:'right',
+    }:undefined,
+    legend:{...legPos(els.legendPosition.value),font:{size:legSz},bgcolor:plotLegBg,bordercolor:plotLine,borderwidth:1},
+    margin:{l:65,r:rightMargin,t:55,b:60},
+    hovermode:'closest',autosize:true,
+  };
+  if(!hasRightAxis) delete layout.yaxis2;
+
+  // Add right-axis label as a rotated annotation (top-to-bottom, i.e. 90 degrees)
+  // x is expressed in paper coords; we push it into the right margin by a fixed
+  // fraction derived from the margin itself so it stays inside the image.
+  if(hasRightAxis){
+    const rightLabel=state.normalise?'Normalised intensity (0–1)':state.normalisePoint?'Normalised intensity':(els.yAxisLabelRight.value||'Intensity');
+    layout.annotations=[{
+      text:rightLabel,
+      font:{size:axisSz,color:plotFont},
+      xref:'paper', x:1,
+      xshift:rightMargin-axisSz*1.5-8,
+      yref:'paper', y:0.5,
+      xanchor:'center', yanchor:'middle',
+      showarrow:false,
+      textangle:90,
+    }];
+  }
+
+  if(!state.logX&&pxMn!==null&&pxMx!==null){
+    const r=expandRange(pxMn,pxMx);if(r)layout.xaxis.range=r;
+  }
+
+  // ── Peak fit: ranges, total/background/component curves, centre labels, residual panel ──
+  // plotAll only ever reads each file's stored model (f._model) — nothing here fits.
+  {
+    const act = getActive();
+    const actModel = act ? getModel(act) : null;
+    const showResid = state.fitShowResid && act && act.visible && actModel && actModel.comps.length;
+    const mainBottom = showResid ? 0.3 : 0;
+    const fitShapes = [], fitAnns = [];
+    // A curve across every active range, with a break between ranges so the line doesn't bridge
+    // the gap between two disjoint regions.
+    function curveOverRanges(ranges, valueFn, pointsPerRange){
+      const fx = [], fy = [];
+      ranges.forEach((r, ri) => {
+        if(ri > 0){ fx.push(null); fy.push(null); }
+        const [lo, hi] = r;
+        for(let i = 0; i <= pointsPerRange; i++){ const xv = lo + (hi-lo)*i/pointsPerRange; fx.push(xv); fy.push(valueFn(xv)); }
+      });
+      return {fx, fy};
+    }
+    for(const f of state.files){
+      if(!f.visible) continue;
+      if(state.fitActiveOnly && f !== act) continue;
+      const isAct = f === act, col = traceColour(f);
+      const yax = f.rightAxis ? 'y2' : 'y';
+      const ranges = f.fitModel ? f.fitModel.ranges : [];
+      if(state.fitShowRegion) for(const r of ranges){
+        fitShapes.push({
+          type:'rect', xref:'x', yref:'paper',
+          x0:r[0], x1:r[1], y0:mainBottom, y1:1,
+          fillcolor:hexA(col, isAct ? 0.12 : 0.05),
+          line:{color:hexA(col, isAct ? 0.6 : 0.25), width:1},
+          layer:'below',
+        });
+      }
+      const m = getModel(f);
+      if(!m) continue;
+      const tr = getTraceXY(f); if(!tr) continue;
+      const T = normTransform(tr.x, tr.y);
+      const rep = m.report();
+      if(state.fitShowCurve){
+        const {fx, fy} = curveOverRanges(ranges, xv => T.a*m.valueAt(xv) + T.b, 200);
+        traces.push({
+          x:fx, y:fy, mode:'lines', type:'scatter',
+          name:`${f.traceName||f.name} fit`,
+          line:{width:Math.max(1,lw-0.5), dash:'dash', color:col},
+          showlegend:state.fitInLegend,
+          yaxis:yax, connectgaps:false,
+          hovertemplate:`Total fit (${rep.length} component${rep.length===1?'':'s'})<br>reduced χ² = ${m.stats().redchi2.toFixed(3)}<extra>${escHtml(f.traceName||f.name)}</extra>`,
+        });
+      }
+      if(state.fitShowBg && ranges.length){
+        const {fx, fy} = curveOverRanges(ranges, xv => T.a*m.backgroundAt(xv) + T.b, 100);
+        traces.push({
+          x:fx, y:fy, mode:'lines', type:'scatter',
+          name:`${f.traceName||f.name} background`,
+          line:{width:Math.max(1,lw-1), dash:'dashdot', color:hexA(col, isAct ? 0.55 : 0.3)},
+          showlegend:false, yaxis:yax, hoverinfo:'skip', connectgaps:false,
+        });
+      }
+      if(state.fitShowComponents && rep.length > 1){
+        rep.forEach((c, ci) => {
+          const {fx, fy} = curveOverRanges(ranges, xv => T.a*(m.backgroundAt(xv) + m.componentValueAt(c.compIndex, xv)) + T.b, 150);
+          traces.push({
+            x:fx, y:fy, mode:'lines', type:'scatter',
+            name:`${f.traceName||f.name} ${c.label} ${ci+1}`,
+            line:{width:Math.max(1,lw-1), dash:'dot', color:hexA(col, isAct ? 0.6 : 0.35)},
+            showlegend:false, yaxis:yax, hoverinfo:'skip', connectgaps:false,
+          });
+        });
+      }
+      if(state.fitShowCentre){
+        rep.forEach(c => {
+          const peakY = T.a*(c.height + m.backgroundAt(c.center)) + T.b;
+          const peakYData = state.logY ? Math.log10(Math.max(peakY, 1e-12)) : peakY;
+          fitAnns.push({
+            x:state.logX ? Math.log10(c.center) : c.center, y:peakYData,
+            xref:'x', yref:yax, showarrow:false,
+            xshift:state.fitLabelOffsetX, yshift:state.fitLabelOffset,
+            text:`${c.center.toFixed(2)} ± ${c.fwhm.toFixed(1)} nm`,
+            font:{size:state.fitLabelFontSize, color:col, family:'IBM Plex Mono'},
+          });
+        });
+      }
+    }
+    // Provisional start line while picking with two clicks
+    if(state.fitPickMode && state.fitPickStep === 2 && state.fitPickX1 !== null){
+      fitShapes.push({
+        type:'line', xref:'x', yref:'paper',
+        x0:state.fitPickX1, x1:state.fitPickX1, y0:mainBottom, y1:1,
+        line:{color:'rgba(79,142,247,0.9)', width:1.5, dash:'dot'},
+      });
+    }
+    // Residual panel under the main plot, for the selected trace — weighted (in σ) when the
+    // model uses counting-statistics weighting, since that's what the fit itself minimises.
+    if(showResid){
+      const weighted = actModel.weighting === 'poisson';
+      layout.yaxis.domain = [0.3, 1];
+      if(layout.yaxis2) layout.yaxis2.domain = [0.3, 1];
+      layout.xaxis.anchor = 'y3';
+      layout.yaxis3 = {
+        domain:[0, 0.22], anchor:'x', type:'linear',
+        title:{text: weighted ? 'Weighted residual (σ)' : 'Residual', font:{size:axisSz}},
+        tickfont:{size:tickSz}, zeroline:true, zerolinecolor:plotLine,
+        showline:true, linecolor:plotLine, linewidth:1, gridcolor:plotGrid,
+        ticks:'outside', tickcolor:plotLine,
+      };
+      const resid = actModel.x.map((xv,i) => (actModel.y[i] - actModel.valueAt(xv)) / (weighted ? actModel.sig[i] : 1));
+      traces.push({
+        x:actModel.x, y:resid,
+        mode:'markers', type:'scatter', xaxis:'x', yaxis:'y3',
+        name:`${act.traceName||act.name} residual`, showlegend:false,
+        marker:{size:4, color:traceColour(act)},
+        hovertemplate: weighted ? '%{x:.2f} nm<br>%{y:.3f} σ<extra>weighted residual</extra>' : '%{x:.2f} nm<br>%{y:.4g}<extra>residual</extra>',
+      });
+      if(layout.annotations) layout.annotations.forEach(a => { if(a.textangle === 90) a.y = 0.65; });
+    }
+    if(fitShapes.length) layout.shapes = fitShapes;
+    if(fitAnns.length) layout.annotations = [...(layout.annotations||[]), ...fitAnns];
+    layout.dragmode = state.fitPickMode ? 'select' : 'zoom';
+    layout.selectdirection = 'h';
+    // Keep the user's zoom across replots unless the axes change meaning
+    layout.uirevision = [state.normalise, state.normalisePoint, state.logX, state.logY, showResid ? 1 : 0, state.files.length].join('|');
+  }
+
+  const scale=Math.max(1,Number(els.exportScale.value||2));
+  Plotly.react(els.plot,traces,layout,{
+    responsive:true,scrollZoom:true,displaylogo:false,
+    toImageButtonOptions:{
+      format:'png',
+      filename:(els.plotTitle.value||'peak_fits').trim().replace(/\s+/g,'_')||'peak_fits',
+      scale,
+    },
+  });
+
+  // Re-bind Plotly events
+  bindPlotEvents();
+  renderRangeList();
+  renderCompTable();
+  renderCompEditor();
+  renderFitStats();
+
+  // Sync Plotly's auto-assigned colours back to swatches for any trace without a user colour
+  // We do this after newPlot so Plotly has resolved its default colour cycle
+  requestAnimationFrame(()=>{
+    const plotData = els.plot.data || [];
+    let traceIdx = 0;
+    state.files.forEach(f=>{
+      if(!f.visible) return;
+      const pd = plotData[traceIdx];
+      if(pd && !f.color){
+        // Read the resolved colour from the rendered trace
+        const resolvedColor = pd.line && pd.line.color ? pd.line.color : null;
+        if(resolvedColor){
+          // Update all swatches for this file
+          const swatches = els.fileList.querySelectorAll('.colour-swatch input[type="color"]');
+          const visibleFiles = state.files.map((ff,ii)=>({ff,ii})).filter(({ff})=>ff.visible);
+          const entry = visibleFiles[traceIdx];
+          if(entry){
+            const swatch = els.fileList.children[entry.ii];
+            if(swatch){
+              const picker = swatch.querySelector('.colour-swatch input[type="color"]');
+              const swatchDiv = swatch.querySelector('.colour-swatch');
+              if(picker) picker.value = resolvedColor;
+              if(swatchDiv) swatchDiv.style.background = resolvedColor;
+            }
+          }
+        }
+      }
+      traceIdx++;
+    });
+  });
+
+  if(state.useGlobalXTrim&&gxMn===null&&gxMx===null){
+    setStatus('Global X trim on — enter min/max to apply.');
+  } else {
+    setStatus(plotted?`Plotting ${plotted} trace(s).`:'No valid traces. Add files in the Files tab.');
+  }
+}
+
+// ══════════════════════════════════════════
+// File loading
+// ══════════════════════════════════════════
+// ══════════════════════════════════════════
+// SIF file parser (Andor Technology format)
+// ══════════════════════════════════════════
+function parseSif(buffer) {
+  // Decode the entire file as latin-1 (lossless: each byte maps to the
+  // character with that code point, so string offsets == byte offsets).
+  const decoder = new TextDecoder('iso-8859-1');
+  const text = decoder.decode(new Uint8Array(buffer));
+
+  const results = [];
+
+  // Tile descriptor pattern: "<type> 1 <rows> <width> 1 <rows> 1 0\n         0\n0\n"
+  // The width (spectral pixels) is captured from the 4th token, making this
+  // work with any detector size (512, 1024, 2048 px, etc.).
+  const tileRe = /\d+ 1 \d+ (\d+) 1 \d+ 1 0\r?\n {9}0\r?\n0\r?\n/g;
+
+  let match;
+  while ((match = tileRe.exec(text)) !== null) {
+    const width    = parseInt(match[1]);
+    const nBytes   = width * 4;
+    const dataStart = match.index + match[0].length; // byte offset == char offset
+
+    if (dataStart + nBytes > buffer.byteLength) continue; // sanity check
+
+    // Read width x float32 (little-endian) from the buffer
+    const view = new DataView(buffer, dataStart, nBytes);
+    const intensity = new Float32Array(width);
+    for (let i = 0; i < width; i++) {
+      intensity[i] = view.getFloat32(i * 4, true);
+    }
+
+    // Context text: up to 600 bytes before this match
+    const context = text.slice(Math.max(0, match.index - 600), match.index);
+
+    // Calibration: 4 polynomial coefficients followed by two "0 1 0 0" lines
+    const calibRe = /([-\d.eE]+) ([-\d.eE]+) ([-\d.eE]+) ([-\d.eE]+)\s*\n0 1 0 0\s*\n0 1 0 0/;
+    const calibM  = calibRe.exec(context);
+    const wavelength = new Float64Array(width);
+    if (calibM) {
+      const c = [1,2,3,4].map(i => parseFloat(calibM[i]));
+      for (let i = 0; i < width; i++) {
+        const px = i + 1;
+        wavelength[i] = c[0] + c[1]*px + c[2]*px*px + c[3]*px*px*px;
+      }
+    } else {
+      for (let i = 0; i < width; i++) wavelength[i] = i + 1;
+    }
+
+    // Datatype label: "Counts" or "Counts (Bg Corrected)"
+    const dtM = /(Counts(?: \(Bg Corrected\))?)\d*\nPixel number/.exec(context);
+    const datatype = dtM ? dtM[1] : 'Unknown';
+
+    results.push({ datatype, wavelength, intensity });
+  }
+
+  return results;
+}
+
+function sifFramesToCsvText(frames) {
+  if (!frames.length) return '';
+  const width   = frames[0].wavelength.length;
+  const hasTwo  = frames.length >= 2;
+
+  // Header: Wavelength, <datatype per frame>, [Corrected if 2+ frames]
+  const header = ['Wavelength',
+    ...frames.map(fr => fr.datatype),
+    ...(hasTwo ? ['Corrected'] : []),
+  ].join(',');
+
+  const rows = [header];
+  for (let i = 0; i < width; i++) {
+    const wl   = frames[0].wavelength[i].toFixed(6);
+    const vals = frames.map(fr => fr.intensity[i].toFixed(4));
+    const corr = hasTwo
+      ? [(frames[0].intensity[i] - frames[1].intensity[i]).toFixed(4)]
+      : [];
+    rows.push([wl, ...vals, ...corr].join(','));
+  }
+  return rows.join('\n');
+}
+
+async function handleFiles(list){
+  const files=Array.from(list);if(!files.length)return;
+  for(const f of files){
+    const isSif=f.name.toLowerCase().endsWith('.sif');
+    let text, useSkip, useHeader, parsed, defaultIntensityCol;
+
+    if(isSif){
+      // ── SIF branch: parse binary format, synthesise a CSV string ──
+      try {
+        const buffer=await f.arrayBuffer();
+        const frames=parseSif(buffer);
+        if(!frames.length){
+          setStatus(`Could not parse ${f.name} — no spectral frames found.`);
+          continue;
+        }
+        text=sifFramesToCsvText(frames);
+        useSkip=0; useHeader=true;
+        parsed=parseTable(text,0,'Comma',true);
+        // Default Y column: 'Corrected' when both signal+background are present,
+        // otherwise the second column (the only data column)
+        defaultIntensityCol=parsed.columns.includes('Corrected')
+          ?'Corrected'
+          :(parsed.columns[1]||parsed.columns[0]||null);
+      } catch(err) {
+        setStatus(`Error parsing ${f.name}: ${err.message}`);
+        continue;
+      }
+    } else {
+      // ── Standard text branch (CSV, TSV, TXT, DAT, ...) ──
+      text=await f.text();
+      const skip=guessDataStart(text);
+
+      // Auto-detect whether the line just before the data is a header row.
+      // Criteria: same column count as the data, and every field is non-numeric.
+      useSkip=skip; useHeader=false;
+      if(skip>0){
+        const lines=text.split(/\r?\n/);
+        const headerLine=(lines[skip-1]||'').trim();
+        const dataLine  =(lines[skip]  ||'').trim();
+        if(headerLine&&dataLine){
+          const delim=sniffDelim([headerLine,dataLine].join('\n'));
+          const splitBy=l=>delim==='\t'?l.split('\t'):delim===','?l.split(','):delim===';'?l.split(';'):l.trim().split(/\s+/);
+          const hParts=splitBy(headerLine).map(p=>p.trim());
+          const dParts=splitBy(dataLine  ).map(p=>p.trim());
+          const sameWidth=hParts.length===dParts.length&&hParts.length>=2;
+          const allText  =hParts.every(p=>p!==''&&isNaN(Number(p)));
+          if(sameWidth&&allText){ useSkip=skip-1; useHeader=true; }
+        }
+      }
+      parsed=parseTable(text,useSkip,'Auto',useHeader);
+      defaultIntensityCol=parsed.columns[1]||parsed.columns[0]||null;
+    }
+
+    state.files.push({
+      name:f.name, text,
+      skipRows:useSkip,
+      delimiter:isSif?'Comma':'Auto',
+      hasHeader:useHeader,
+      wavelengthCol:parsed.columns[0]||null,
+      intensityCol:defaultIntensityCol,
+      traceName:f.name.replace(/\.[^.]+$/,''),
+      visible:true, rightAxis:false, color:null, xMin:null, xMax:null,
+      fitModel: defaultFitModel(),
+    });
+  }
+  if(state.activeIndex<0&&state.files.length>0) state.activeIndex=0;
+  refreshFileList();loadActive();plotAll();
+}
+
+// ══════════════════════════════════════════
+// Events
+// ══════════════════════════════════════════
+els.fileInput.addEventListener('change',async e=>{await handleFiles(e.target.files);els.fileInput.value='';});
+els.dropZone.addEventListener('dragover',e=>{e.preventDefault();els.dropZone.classList.add('dragover');});
+els.dropZone.addEventListener('dragleave',()=>els.dropZone.classList.remove('dragover'));
+els.dropZone.addEventListener('drop',async e=>{
+  e.preventDefault();els.dropZone.classList.remove('dragover');await handleFiles(e.dataTransfer.files);
+});
+
+els.expandBtn.addEventListener('click', expandToTraces);
+els.previewBtn.addEventListener('click',()=>{applyActive();setStatus('Preview updated.');});
+els.applySettingsBtn.addEventListener('click',()=>{applyActive();plotAll();});
+
+els.useFullRangeBtn.addEventListener('click',()=>{
+  const f=getActive();if(!f)return;
+  const t=parseTable(f.text,f.skipRows,f.delimiter,f.hasHeader);
+  const wc=els.wavelengthCol.value||f.wavelengthCol||t.columns[0]||null;
+  const ic=els.intensityCol.value||f.intensityCol||t.columns[1]||t.columns[0]||null;
+  const xy=wc&&ic?extractXY(t,wc,ic):{x:[],y:[]};
+  if(!xy.x.length)return;
+  const mn=Math.min(...xy.x),mx=Math.max(...xy.x);
+  els.xMin.value=mn;els.xMax.value=mx;f.xMin=mn;f.xMax=mx;
+  plotAll();setStatus('Full X range restored.');
+});
+
+els.removeFileBtn.addEventListener('click',()=>{
+  if(state.activeIndex<0)return;
+  state.files.splice(state.activeIndex,1);
+  state.activeIndex=state.files.length?Math.min(state.activeIndex,state.files.length-1):-1;
+  refreshFileList();loadActive();plotAll();
+});
+
+els.clearFilesBtn.addEventListener('click',()=>{
+  state.files=[];state.activeIndex=-1;refreshFileList();loadActive();plotAll();
+});
+
+els.savePlotBtn.addEventListener('click',async()=>{
+  const scale=Math.max(1,Number(els.exportScale.value||2));
+  const fn=(els.plotTitle.value||'peak_fits').trim().replace(/\s+/g,'_')||'peak_fits';
+  try{await Plotly.downloadImage(els.plot,{format:'png',filename:fn,scale});setStatus(`Saved PNG (${scale}×).`);}
+  catch{setStatus('Failed to save plot image.');}
+});
+
+// ── Save data CSV ──
+els.saveDataBtn.addEventListener('click', () => {
+  const visible = state.files.filter(f => f.visible);
+  if(!visible.length){ setStatus('No visible traces to export.'); return; }
+  const blocks = [];
+  for(const f of visible){
+    const tr = getTraceXY(f); if(!tr) continue;
+    const b = {name:f.traceName||f.name, wl:tr.x, raw:tr.y};
+    const m = getModel(f);
+    if(m && m.comps.length){
+      const inRange = x => (f.fitModel.ranges || []).some(r => x >= r[0] && x <= r[1]);
+      b.fit = tr.x.map(x => inRange(x) ? m.valueAt(x) : null);
+      b.res = tr.x.map((x, i) => b.fit[i] === null ? null : tr.y[i] - b.fit[i]);
+    }
+    blocks.push(b);
+  }
+  if(!blocks.length){ setStatus('No data could be computed for export.'); return; }
+  const headers = [];
+  for(const b of blocks){
+    headers.push(`${b.name} - wavelength (nm)`, `${b.name} - raw`);
+    if(b.fit) headers.push(`${b.name} - fit`, `${b.name} - residual`);
+  }
+  const maxN = Math.max(...blocks.map(b => b.wl.length));
+  const csvRows = [headers.map(csvCell).join(',')];
+  for(let i = 0; i < maxN; i++){
+    const row = [];
+    for(const b of blocks){
+      if(i >= b.wl.length){ for(let j = 0; j < (b.fit ? 4 : 2); j++) row.push(''); continue; }
+      row.push(b.wl[i].toFixed(4), fmtNum(b.raw[i], 0));
+      if(b.fit) row.push(b.fit[i] === null ? '' : fmtNum(b.fit[i], 2), b.res[i] === null ? '' : fmtNum(b.res[i], 2));
+    }
+    csvRows.push(row.join(','));
+  }
+  const blob = new Blob(['\uFEFF' + csvRows.join('\r\n')], {type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const fn = (els.plotTitle.value||'spectra').trim().replace(/\s+/g,'_') || 'spectra';
+  a.href = url; a.download = fn + '_data.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+  setStatus(`Exported ${blocks.length} trace(s), ${headers.length} columns.`);
+});
+
+// ── Save session ──
+els.saveSessionBtn.addEventListener('click', () => {
+  for(const f of state.files) syncSpecFromModel(f); // capture each trace's latest fitted values
+  const session = {
+    version: 2,
+    // Serialise all file data (text content + all per-file settings)
+    files: state.files.map(f => ({
+      name:         f.name,
+      text:         f.text,
+      traceName:    f.traceName,
+      skipRows:     f.skipRows,
+      delimiter:    f.delimiter,
+      hasHeader:    f.hasHeader,
+      visible:      f.visible,
+      rightAxis:    f.rightAxis || false,
+      wavelengthCol:f.wavelengthCol,
+      intensityCol: f.intensityCol,
+      xMin:         f.xMin,
+      xMax:         f.xMax,
+      color:        f.color || null,
+      fitModel:     f.fitModel || defaultFitModel(),
+    })),
+    activeIndex: state.activeIndex,
+    // All toggle states
+    normalise:         state.normalise,
+    normalisePoint:    state.normalisePoint,
+    normalisePointVal: els.normalisePointVal.value,
+    showMarkers:    state.showMarkers,
+    showFrame:      state.showFrame,
+    logX:           state.logX,
+    logY:           state.logY,
+    useGlobalXTrim: state.useGlobalXTrim,
+    theme:          state.theme,
+    // ── Peak fit ──
+    fitNewShape:    state.fitNewShape,
+    fitNewSign:     state.fitNewSign,
+    fitShowRegion:  state.fitShowRegion,
+    fitShowCurve:   state.fitShowCurve,
+    fitShowCentre:  state.fitShowCentre,
+    fitLabelOffset: state.fitLabelOffset,
+    fitLabelOffsetX:state.fitLabelOffsetX,
+    fitLabelFontSize:state.fitLabelFontSize,
+    fitShowResid:   state.fitShowResid,
+    fitInLegend:    state.fitInLegend,
+    fitActiveOnly:  state.fitActiveOnly,
+    fitShowBg:         state.fitShowBg,
+    fitShowComponents: state.fitShowComponents,
+    fitMaxAutoAdd:  els.fitMaxPeaks.value,
+    fitAutoFactor:  els.fitAutoFactor.value,
+    // All plot option inputs
+    plotTitle:      els.plotTitle.value,
+    xAxisLabel:     els.xAxisLabel.value,
+    yAxisLabel:     els.yAxisLabel.value,
+    yAxisLabelRight:els.yAxisLabelRight.value,
+    titleFontSize:  els.titleFontSize.value,
+    axisFontSize:   els.axisFontSize.value,
+    tickFontSize:   els.tickFontSize.value,
+    legendFontSize: els.legendFontSize.value,
+    lineWidth:      els.lineWidth.value,
+    legendPosition: els.legendPosition.value,
+    globalXMin:     els.globalXMin.value,
+    globalXMax:     els.globalXMax.value,
+    aspectRatio:    els.aspectRatio.value,
+    exportScale:    els.exportScale.value,
+  };
+  const blob = new Blob([JSON.stringify(session, null, 2)], {type: 'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const fn = (els.plotTitle.value || 'peak_fits').trim().replace(/\s+/g,'_') || 'peak_fits';
+  a.href = url; a.download = fn + '_session.json';
+  a.click();
+  URL.revokeObjectURL(url);
+  setStatus('Session saved.');
+});
+
+// ── Load session ──
+els.loadSessionInput.addEventListener('change', async e => {
+  const file = e.target.files[0]; if (!file) return;
+  try {
+    const text = await file.text();
+    const session = JSON.parse(text);
+    if (!session.version || !Array.isArray(session.files))
+      throw new Error('Unrecognised session file format.');
+
+    // Restore files array. v01-v03 sessions have fitX1/fitX2 (+ fitPeakSeeds in v03) per file
+    // instead of fitModel — migrate those into a v04 model (see migrateLegacyFitModel).
+    const legacy = (session.version ?? 1) < 2;
+    state.files = session.files.map(f => {
+      const nf = {
+        name:         f.name,
+        text:         f.text,
+        traceName:    f.traceName || f.name,
+        skipRows:     f.skipRows  ?? 0,
+        delimiter:    f.delimiter || 'Auto',
+        hasHeader:    f.hasHeader || false,
+        visible:      f.visible   ?? true,
+        rightAxis:    f.rightAxis || false,
+        wavelengthCol:f.wavelengthCol || null,
+        intensityCol: f.intensityCol  || null,
+        xMin:         f.xMin ?? null,
+        xMax:         f.xMax ?? null,
+        color:        f.color || null,
+        fitModel:     f.fitModel || defaultFitModel(),
+      };
+      if(legacy) nf.fitModel = migrateLegacyFitModel(nf, f, session.fitShape);
+      return nf;
+    });
+    state.activeIndex = session.activeIndex ?? (state.files.length ? 0 : -1);
+
+    // Restore toggle states
+    const toggleMap = {
+      normalise:      els.normaliseBtn,
+      showMarkers:    els.showMarkersBtn,
+      showFrame:      els.showFrameBtn,
+      logX:           els.logXBtn,
+      logY:           els.logYBtn,
+      useGlobalXTrim: els.useGlobalXTrimBtn,
+    };
+    for (const [key, btn] of Object.entries(toggleMap)) {
+      state[key] = session[key] || false;
+      btn.classList.toggle('on', state[key]);
+    }
+
+    // Restore normalisePoint (has associated input + visibility)
+    state.normalisePoint = session.normalisePoint || false;
+    els.normalisePointBtn.classList.toggle('on', state.normalisePoint);
+    els.normalisePointVal.value = session.normalisePointVal || '';
+    els.normalisePointRow.style.display = state.normalisePoint ? 'block' : 'none';
+
+    // Restore plot option inputs
+    els.plotTitle.value       = session.plotTitle       || 'Peak fits';
+    els.xAxisLabel.value      = session.xAxisLabel      || 'Wavelength';
+    els.yAxisLabel.value      = session.yAxisLabel      || 'Intensity';
+    els.yAxisLabelRight.value = session.yAxisLabelRight || 'Intensity';
+    els.titleFontSize.value   = session.titleFontSize   || 15;
+    els.axisFontSize.value    = session.axisFontSize    || 12;
+    els.tickFontSize.value    = session.tickFontSize    || 11;
+    els.legendFontSize.value  = session.legendFontSize  || 11;
+    els.lineWidth.value       = session.lineWidth       || 2;
+    els.legendPosition.value  = session.legendPosition  || 'top right';
+    els.globalXMin.value      = session.globalXMin      || '';
+    els.globalXMax.value      = session.globalXMax      || '';
+    els.aspectRatio.value     = session.aspectRatio     || 'free';
+    els.exportScale.value     = session.exportScale     || 2;
+
+    // Restore theme (calls plotAll internally)
+    applyTheme(session.theme || 'light');
+
+    // ── Restore peak fit state ──
+    exitRangePickMode(false); exitAddPickMode(false);
+    state.fitSelectedComp = -1;
+    setNewShape(session.fitNewShape || 'gaussian');
+    setNewSign(session.fitNewSign ?? 1);
+    const fitTogMap = {
+      fitShowRegion: els.fitShowRegionBtn,
+      fitShowCurve:  els.fitShowCurveBtn,
+      fitShowCentre: els.fitShowCentreBtn,
+      fitShowResid:  els.fitShowResidBtn,
+      fitInLegend:   els.fitInLegendBtn,
+      fitActiveOnly: els.fitActiveOnlyBtn,
+      fitShowBg:         els.fitShowBgBtn,
+      fitShowComponents: els.fitShowComponentsBtn,
+    };
+    for(const [key, btn] of Object.entries(fitTogMap)){
+      state[key] = session[key] ?? state[key];
+      btn.classList.toggle('on', state[key]);
+    }
+    els.fitMaxPeaks.value = session.fitMaxAutoAdd || 8;
+    els.fitAutoFactor.value = session.fitAutoFactor || 1.5;
+    state.fitLabelOffset = session.fitLabelOffset ?? 16;
+    els.fitLabelOffset.value = state.fitLabelOffset;
+    state.fitLabelOffsetX = session.fitLabelOffsetX ?? 0;
+    els.fitLabelOffsetX.value = state.fitLabelOffsetX;
+    state.fitLabelFontSize = session.fitLabelFontSize ?? 11;
+    els.fitLabelFontSize.value = state.fitLabelFontSize;
+
+    // Refresh UI
+    refreshFileList();
+    loadActive();
+    plotAll();
+    setStatus(`Session loaded: ${state.files.length} file(s) restored.`);
+  } catch(err) {
+    setStatus('Failed to load session: ' + err.message);
+  }
+  els.loadSessionInput.value = ''; // reset so the same file can be re-loaded
+});
+
+// Live-update from plot options
+[els.plotTitle,els.xAxisLabel,els.yAxisLabel,els.yAxisLabelRight,els.legendPosition,
+ els.lineWidth,els.globalXMin,els.globalXMax,els.aspectRatio,els.exportScale,
+ els.titleFontSize,els.axisFontSize,els.tickFontSize,els.legendFontSize,
+].forEach(el=>{
+  el.addEventListener('change',plotAll);
+  if(el.tagName==='INPUT'&&(el.type==='text'||el.type==='number'))
+    el.addEventListener('input',plotAll);
+});
+
+// ══════════════════════════════════════════
+// Peak fit tab event handlers
+// ══════════════════════════════════════════
+
+// Trace selector (mirrors the selection in the Files tab)
+els.fitTraceSelect.addEventListener('change', () => {
+  const i = Number(els.fitTraceSelect.value);
+  if(i < 0 || i >= state.files.length) return;
+  exitRangePickMode(false); exitAddPickMode(false);
+  state.activeIndex = i; state.fitSelectedComp = -1;
+  loadActive(); refreshFileList(); syncFitInputs(); plotAll();
+});
+
+// λ start / λ end + Add typed range
+els.fitAddRangeBtn.addEventListener('click', () => {
+  const f = getActive(); if(!f) return;
+  const a = parseNum(els.fitX1.value), b = parseNum(els.fitX2.value);
+  if(a == null || b == null || a === b){ setStatus('Type both a λ start and a λ end.'); return; }
+  const msg = addRangeTo(f, a, b);
+  syncFitInputs(); plotAll(); setStatus(msg);
+});
+
+// Auto window: the tallest point in the trimmed trace ± factor × its measured FWHM, as one range
+els.fitAutoWindowBtn.addEventListener('click', () => {
+  const f = getActive(); if(!f) return;
+  const tr = getTraceXY(f); if(!tr) return;
+  const k = Math.min(5, Math.max(0.5, parseNum(els.fitAutoFactor.value) ?? 1.5));
+  const w = PeakFit.autoWindow(tr.x, tr.y, null, null, k);
+  if(!w){ setStatus('Could not find a peak in this trace.'); return; }
+  const msg = addRangeTo(f, w[0], w[1]);
+  syncFitInputs(); plotAll(); setStatus(msg);
+});
+
+// Pick from plot (adds a range)
+els.fitPickBtn.addEventListener('click', () => {
+  if(!getActive()){ setStatus('Select a trace first.'); return; }
+  if(state.fitPickMode === 'range') exitRangePickMode(true); else enterRangePickMode();
+});
+
+els.fitClearRangesBtn.addEventListener('click', () => {
+  const f = getActive(); if(!f) return;
+  exitRangePickMode(false); exitAddPickMode(false);
+  f.fitModel.ranges = [];
+  restructureModel(f);
+  state.fitSelectedComp = -1;
+  syncFitInputs(); plotAll();
+});
+
+// Escape cancels pick mode
+document.addEventListener('keydown', e => {
+  if(e.key !== 'Escape') return;
+  if(state.fitPickMode === 'range') exitRangePickMode(true);
+  if(state.fitPickMode === 'add') exitAddPickMode(true);
+});
+
+// Shape for new components / feature type (peak vs dip)
+els.fitShapeGaussianBtn.addEventListener('click',   () => setNewShape('gaussian'));
+els.fitShapeLorentzianBtn.addEventListener('click', () => setNewShape('lorentzian'));
+els.fitShapeVoigtBtn.addEventListener('click',      () => setNewShape('pseudovoigt'));
+els.fitShapeSplitBtn.addEventListener('click',      () => setNewShape('splitgaussian'));
+els.fitSignPeakBtn.addEventListener('click', () => setNewSign(1));
+els.fitSignDipBtn.addEventListener('click',  () => setNewSign(-1));
+
+// Background order / weighting (structural: rebuild the model)
+els.fitBgOrder.addEventListener('change', () => {
+  const f = getActive(); if(!f) return;
+  f.fitModel.background.order = Number(els.fitBgOrder.value);
+  restructureModel(f);
+  plotAll();
+});
+els.fitWeighting.addEventListener('change', () => {
+  const f = getActive(); if(!f) return;
+  f.fitModel.weighting = els.fitWeighting.value;
+  restructureModel(f);
+  plotAll();
+});
+
+// Add in range… (drag/click a sub-region, guess + fit a component inside it)
+els.fitAddInRangeBtn.addEventListener('click', () => {
+  if(state.fitPickMode === 'add') exitAddPickMode(true); else enterAddPickMode();
+});
+
+// Add at the largest residual (searches the whole active span)
+els.fitAddResidualBtn.addEventListener('click', () => {
+  const f = getActive(); if(!f) return;
+  const m = getModel(f); if(!m){ setStatus('Add an active range first.'); return; }
+  pushHistory(f);
+  const k = PeakFit.addAndFit(m, state.fitNewShape, state.fitNewSign, null);
+  syncSpecFromModel(f);
+  const msg = k == null ? 'No feature of that sign found in the residual.'
+    : (state.fitSelectedComp = k, `Added ${SHAPE_LABEL_MAP[state.fitNewShape]} at ${m.comps[k].p[1].toFixed(2)} nm.`);
+  plotAll();
+  setStatus(msg);
+});
+
+// Auto add, up to the given count, while BIC keeps improving
+els.fitAutoAddBtn.addEventListener('click', () => {
+  const f = getActive(); if(!f) return;
+  const m = getModel(f); if(!m){ setStatus('Add an active range first.'); return; }
+  pushHistory(f);
+  const maxP = Math.max(1, Math.min(20, Math.round(parseNum(els.fitMaxPeaks.value) ?? 8)));
+  const before = m.comps.length;
+  PeakFit.autoAdd(m, state.fitNewShape, state.fitNewSign, maxP, null);
+  syncSpecFromModel(f);
+  plotAll();
+  setStatus(`Auto add: ${m.comps.length - before} component(s) added.`);
+});
+
+// Fit everything that is free; Undo the last action; Clear all components
+els.fitFitBtn.addEventListener('click', () => {
+  const f = getActive(); if(!f) return;
+  const m = getModel(f); if(!m){ setStatus('Add an active range first.'); return; }
+  if(!m.comps.length){ setStatus('No components to fit yet — add one first.'); return; }
+  pushHistory(f);
+  m.fit();
+  syncSpecFromModel(f);
+  plotAll();
+  const s = m.stats();
+  setStatus(`Fit: reduced χ² = ${fmtNum(s.redchi2,3)}, R² = ${fmtNum(s.r2,5)}, ${m.iterations} iteration(s).`);
+});
+els.fitUndoBtn.addEventListener('click', () => {
+  const f = getActive(); if(!f) return;
+  if(undoModel(f)){ plotAll(); setStatus('Undone.'); }
+  else setStatus('Nothing to undo.');
+});
+els.fitClearCompBtn.addEventListener('click', () => {
+  const f = getActive(); if(!f || !f._model) return;
+  pushHistory(f);
+  const n = f._model.comps.length;
+  f._model.comps = [];
+  state.fitSelectedComp = -1;
+  syncSpecFromModel(f);
+  plotAll();
+  setStatus(`Cleared ${n} component(s).`);
+});
+
+// Centre label position and size
+els.fitLabelOffset.addEventListener('input', () => {
+  state.fitLabelOffset = parseNum(els.fitLabelOffset.value) ?? 16;
+  plotAll();
+});
+els.fitLabelOffsetX.addEventListener('input', () => {
+  state.fitLabelOffsetX = parseNum(els.fitLabelOffsetX.value) ?? 0;
+  plotAll();
+});
+els.fitLabelFontSize.addEventListener('input', () => {
+  state.fitLabelFontSize = Math.max(6, parseNum(els.fitLabelFontSize.value) ?? 11);
+  plotAll();
+});
+
+// Show-on-plot toggles
+setupToggle(els.fitShowRegionBtn, 'fitShowRegion');
+setupToggle(els.fitShowCurveBtn,  'fitShowCurve');
+setupToggle(els.fitShowComponentsBtn, 'fitShowComponents');
+setupToggle(els.fitShowBgBtn,     'fitShowBg');
+setupToggle(els.fitShowCentreBtn, 'fitShowCentre');
+setupToggle(els.fitShowResidBtn,  'fitShowResid');
+setupToggle(els.fitInLegendBtn,   'fitInLegend');
+setupToggle(els.fitActiveOnlyBtn, 'fitActiveOnly');
+
+// Copy results (tab-separated, pastes straight into Excel)
+els.fitCopyBtn.addEventListener('click', async () => {
+  const tsv = [FIT_CSV_HEAD, ...fitTableRows()].map(r => r.join('\t')).join('\n');
+  try{
+    await navigator.clipboard.writeText(tsv);
+    els.fitCopyFallback.style.display = 'none';
+    setStatus('Fit results copied to the clipboard.');
+  }catch(err){
+    els.fitCopyFallback.value = tsv;
+    els.fitCopyFallback.style.display = 'block';
+    els.fitCopyFallback.select();
+    setStatus('Clipboard blocked: select the text under Results and copy it.');
+  }
+});
+
+// Export results CSV
+els.fitExportBtn.addEventListener('click', () => {
+  const rows = fitTableRows();
+  if(!rows.length){ setStatus('No fits to export.'); return; }
+  const csv = [FIT_CSV_HEAD, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n');
+  const blob = new Blob(['﻿' + csv], {type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const fn = (els.plotTitle.value||'peak_fits').trim().replace(/\s+/g,'_') || 'peak_fits';
+  a.href = url; a.download = fn + '_fit_results.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+  setStatus(`Exported ${rows.length} fit(s).`);
+});
+
+// ══════════════════════════════════════════
+// Init
+// ══════════════════════════════════════════
+// Init: set theme attribute first WITHOUT calling plotAll, then do the initial plot
+document.documentElement.setAttribute('data-theme','light');
+state.theme='light';
+els.themeToggleBtn.textContent='🌙 Dark';
+applyAspectRatio('free');
+const _cs=getComputedStyle(document.documentElement),_cv=k=>_cs.getPropertyValue(k).trim();
+Plotly.newPlot(els.plot,[],{
+  paper_bgcolor:_cv('--plot-paper'),plot_bgcolor:_cv('--plot-bg'),
+  font:{family:'IBM Plex Sans, sans-serif',color:_cv('--plot-muted')},
+  xaxis:{showgrid:true,gridcolor:_cv('--plot-grid'),zeroline:false,showline:true,linecolor:_cv('--plot-line')},
+  yaxis:{showgrid:true,gridcolor:_cv('--plot-grid'),zeroline:false,showline:true,linecolor:_cv('--plot-line')},
+  margin:{l:65,r:30,t:55,b:60},autosize:true,
+  annotations:[{text:'Add files in the Files tab to begin',x:0.5,y:0.5,xref:'paper',yref:'paper',
+    showarrow:false,font:{size:13,color:_cv('--plot-muted')}}]
+},{responsive:true,displaylogo:false});
+syncFitInputs();
+renderCompTable();
+renderFitStats();
+</script>
+</body>
+</html>
