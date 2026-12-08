@@ -241,6 +241,12 @@ def area_grad_of(shape, p):
     return np.array([SQRT_PI_LN2 * (wl + wr) / 2, 0, h * SQRT_PI_LN2 / 2, h * SQRT_PI_LN2 / 2])
 
 
+def noise_sigma(r):
+    """Robust noise level: median absolute first difference scaled to sigma (as the page's noiseSigma)."""
+    d = sorted(abs(float(r[i]) - float(r[i - 1])) for i in range(1, len(r)))
+    return d[len(d) // 2] / (0.6745 * math.sqrt(2)) if d else 0.0
+
+
 def _is_close(a, b):
     return math.isfinite(b) and abs(a - b) <= 1e-8 + 1e-5 * abs(b)
 
@@ -333,6 +339,7 @@ class Model:
     def guess(self, shape='gaussian', sign=+1, rng=None, smooth=None):
         x = self.x
         r = sign * (self.y - self.value(x))
+        noise = noise_sigma(r)   # on the unsmoothed residual
         if smooth is None: smooth = max(1, len(x) // 300)
         if smooth > 1:
             ker = np.ones(2 * smooth + 1) / (2 * smooth + 1)
@@ -360,6 +367,7 @@ class Model:
             if a >= b: return None
         h = r[i]
         if not h > 0: return None
+        if abs(h) < 3 * noise: return None   # not above the noise
         # Half-width: walk out to half height on each side, linear interpolation.
         def walk(step):
             j = i

@@ -13,6 +13,15 @@
   the guess range running from the click out to the nearest local minimum of the smoothed residual
   on each side. Dragging across a feature works as before; the two-click range is gone for this
   mode (Pick from plot still has it).
+- **Click-to-add follows the feature, not the noise.** The click range is found on the unsmoothed
+  residual with a windowed climb (highest point within ±max(3, n/100) points, repeated) and a walk
+  out to each side's minimum that tolerates noise up to 3σ, where σ is estimated from the median
+  absolute point-to-point difference. On small, noisy spectra (e.g. 109 points), noise no longer
+  stops the climb or the walk early, which had merged neighbouring peaks into one broad one.
+- **Noise gate on every new component.** A guess whose height is below 3σ of the residual's noise
+  is refused (page and `fit_peaks.py`), so a click on an already-fitted peak's flank no longer splits
+  it in two. The click status reads "No feature above the noise there", and a refused add no
+  longer leaves an empty Undo step.
 
 ## v04 (6 November 2026)
 

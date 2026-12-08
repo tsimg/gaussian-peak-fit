@@ -1289,6 +1289,14 @@ function getTraceXY(f) {
     return { lb, ub };
   };
 
+  // Robust noise level of a series: median absolute first difference, scaled to σ for
+  // Gaussian noise (differences of independent points have σ·√2; MAD → σ is /0.6745).
+  function noiseSigma(r){ const d=[]; for(let i=1;i<r.length;i++) d.push(Math.abs(r[i]-r[i-1])); d.sort((a,b)=>a-b);
+    return d.length ? d[Math.floor(d.length/2)]/(0.6745*Math.SQRT2) : 0; }
+  // walk outward while r keeps falling, allowing noise up to tol above the lowest point seen
+  function walkToMin(r, i, step, lo, hi, tol){ let j=i, jmin=i;
+    while(j+step>=lo && j+step<=hi){ j+=step; if(r[j]<r[jmin]) jmin=j; else if(r[j]>r[jmin]+tol) break; } return jmin; }
+
   // Guess a new component from the residual (data minus the current model), sign-aligned so a
   // genuine feature of the requested sign is a positive bump in r. Highest point -> centre and
   // height (parabolic refinement); half-max crossings on each side -> half-width(s). If the
@@ -1298,6 +1306,7 @@ function getTraceXY(f) {
   Model.prototype.guess = function (shape, sign, rng, smooth) {
     const x = this.x, n = x.length;
     let r = this.y.map((yv, i) => sign * (yv - this.valueAt(x[i])));
+    const noise = noiseSigma(r);   // on the unsmoothed residual
     if (smooth == null) smooth = Math.max(1, Math.floor(n / 300));
     if (smooth > 1) {
       const padded = new Array(smooth).fill(r[0]).concat(r, new Array(smooth).fill(r[n - 1]));
@@ -1322,6 +1331,7 @@ function getTraceXY(f) {
     }
     const h = r[i];
     if (!(h > 0)) return null;
+    if (Math.abs(h) < 3 * noise) return null;   // not above the noise
     const walk = step => {
       let j = i;
       while (j > 0 && j < n - 1 && r[j + step] > h / 2) j += step;
@@ -1586,7 +1596,7 @@ function getTraceXY(f) {
   }
 
   root.PeakFit = {
-    Model, addAndFit, autoAdd, autoWindow, fwhmOf, areaOf,
+    Model, addAndFit, autoAdd, autoWindow, fwhmOf, areaOf, noiseSigma, walkToMin,
     shapes: SHAPE_NAMES.map(name => ({ name, label: SHAPES[name].label })),
   };
 })(window);
@@ -1818,44 +1828,42 @@ function addRangeTo(f, a, b){
 }
 
 // Returns a status message; see addRangeTo for why the caller sets it after plotAll().
-function addComponentInRange(f, a, b){
+// nullOnMiss: return null instead of a message when no component is added (the click path has
+// its own message for that).
+function addComponentInRange(f, a, b, nullOnMiss){
   const m = getModel(f); if(!m) return 'Add an active range first.';
   pushHistory(f);
   const k = PeakFit.addAndFit(m, state.fitNewShape, state.fitNewSign, [Math.min(a,b), Math.max(a,b)]);
   syncSpecFromModel(f);
-  if(k == null) return 'No feature of that sign found in that range.';
+  if(k == null){ m._history.pop(); return nullOnMiss ? null : 'No feature of that sign found in that range.'; }
   state.fitSelectedComp = k;
   return `Added ${SHAPE_LABEL_MAP[state.fitNewShape]} at ${m.comps[k].p[1].toFixed(2)} nm.`;
 }
 
-// Guess range for a single click: from the clicked point, climb the smoothed, sign-aligned
-// residual to its local top, then walk down each side to the nearest local minimum. The walk
-// stays inside the active range containing the click.
+// Guess range for a single click, on the unsmoothed, sign-aligned residual: a windowed climb
+// (to the highest point within ±w points, repeated until it stops moving) finds the feature's top
+// even when the click is a little off it, then walkToMin goes out each side to the nearest local
+// minimum, tolerating noise up to 3σ so a noise wiggle on the flank doesn't stop it early. Stays
+// inside the active range containing the click.
 function clickGuessRange(f, m, sign, xc){
   const x = m.x, n = x.length; if(!n) return null;
   const rng = (f.fitModel.ranges || []).find(r => xc >= r[0] && xc <= r[1]);
   if(!rng) return null;
-  let r = m.y.map((yv, i) => sign * (yv - m.valueAt(x[i])));
-  const sw = Math.max(1, Math.floor(n / 300));          // same smoothing as Model.guess
-  if(sw > 1){
-    const padded = new Array(sw).fill(r[0]).concat(r, new Array(sw).fill(r[n-1]));
-    const wlen = 2*sw + 1, sm = new Array(n);
-    for(let i = 0; i < n; i++){ let s = 0; for(let j = 0; j < wlen; j++) s += padded[i+j]; sm[i] = s / wlen; }
-    r = sm;
-  }
+  const r = m.y.map((yv, i) => sign * (yv - m.valueAt(x[i])));
+  const tol = 3 * PeakFit.noiseSigma(r);
   let lo = -1, hi = -1;
   for(let i = 0; i < n; i++) if(x[i] >= rng[0] && x[i] <= rng[1]){ if(lo < 0) lo = i; hi = i; }
   if(lo < 0) return null;
   let i = lo;
   for(let j = lo; j <= hi; j++) if(Math.abs(x[j] - xc) < Math.abs(x[i] - xc)) i = j;
-  // Climb to the local top (a click a little off the apex still lands on the right feature)
+  const w = Math.max(3, Math.round(n / 100));
   for(;;){
-    if(i > lo && r[i-1] > r[i] && (i === hi || r[i-1] >= r[i+1])) i--;
-    else if(i < hi && r[i+1] > r[i]) i++;
-    else break;
+    let best = i;
+    for(let j = Math.max(lo, i - w); j <= Math.min(hi, i + w); j++) if(r[j] > r[best]) best = j;
+    if(best === i) break;
+    i = best;
   }
-  let a = i; while(a > lo && r[a-1] <= r[a]) a--;
-  let b = i; while(b < hi && r[b+1] <= r[b]) b++;
+  const a = PeakFit.walkToMin(r, i, -1, lo, hi, tol), b = PeakFit.walkToMin(r, i, +1, lo, hi, tol);
   if(a === b) return null;
   return [x[a], x[b]];
 }
@@ -1864,8 +1872,9 @@ function clickGuessRange(f, m, sign, xc){
 function addComponentAtClick(f, xc){
   const m = getModel(f); if(!m) return 'Add an active range first.';
   const rng = clickGuessRange(f, m, state.fitNewSign, xc);
-  if(!rng) return 'Click inside an active range, on a feature of the selected sign.';
-  return addComponentInRange(f, rng[0], rng[1]);
+  if(!rng) return 'No feature above the noise there.';
+  const k = addComponentInRange(f, rng[0], rng[1], true);
+  return k == null ? 'No feature above the noise there.' : k;
 }
 
 // Bind Plotly events (re-called after each plot)

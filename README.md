@@ -175,7 +175,7 @@ Weighting matters more than it looks: with a strong and a weak feature in the sa
 
 | Control | Description |
 |---|---|
-| **⊕ Add in range…** | Click a peak's top, or drag across a sub-region. A click takes the range from that point out to the nearest local minimum of the smoothed residual on each side; either way the model guesses one component from the residual inside it, fits that component alone, then fits everything that's free. The best way to add a weak feature you can see but Auto add might miss or misplace. |
+| **⊕ Add in range…** | Click a peak's top, or drag across a sub-region. A click finds the top of the feature nearest the click, then takes the range out to the nearest local minimum of the residual on each side (ignoring noise-level wiggles); a click where nothing stands above the noise (3σ) is refused with "No feature above the noise there"; either way the model guesses one component from the residual inside it, fits that component alone, then fits everything that's free. The best way to add a weak feature you can see but Auto add might miss or misplace. |
 | **Add at largest residual** | Same guess-then-fit, searched over the whole active span — finds whatever the model least explains right now. |
 | **Auto add, up to N** | Repeats "Add at largest residual" while BIC keeps improving by a meaningful margin, up to N components. A convenience, not a substitute for looking at the plot — see Known limits below. |
 | **Fit** | Re-fits every free parameter from the current values. |
