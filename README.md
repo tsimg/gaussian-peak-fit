@@ -199,10 +199,10 @@ The component table lists one row per component (shape, centre ± 1σ, FWHM, hei
 
 ### Fit statistics
 
-The panel reports, for the selected trace: weighting used, χ², reduced χ², R², BIC, points and free parameters, LM iterations, and the number of components — plus a warning if any parameter is at its bound. Below it, an **All traces** table lists every fitted component across every loaded file, so there's always one table to look at (and export) even when working with more than one trace; click a row to select that trace.
+The panel reports, for the selected trace: weighting used, χ² and reduced χ² (4 significant figures), R², BIC, points and free parameters, LM iterations, and the number of components — plus a warning if any parameter is at its bound. Below it, an **All traces** table lists every fitted component across every loaded file, so there's always one table to look at (and export) even when working with more than one trace; click a row to select that trace.
 
 - **Copy table** copies every trace's component rows as tab-separated text that pastes straight into Excel.
-- **Export CSV** downloads the same table: one row per component — trace, sign (peak/dip), shape, centre, FWHM, height, area (each with 1σ where applicable; height and area at full precision), an at-bound flag, the weighting used, and that trace's χ², reduced χ², R², BIC, points and free-parameter count.
+- **Export CSV** downloads the same table: one row per component — trace, sign (peak/dip), shape, centre, FWHM, height, area (each with 1σ where applicable; height and area at full precision), an at-bound flag, the weighting used, and that trace's χ², reduced χ² (both at full precision), R², BIC, points and free-parameter count.
 
 ---
 

@@ -5,8 +5,10 @@
 - **Heights no longer show as 0 on small-valued data.** The component table and the All traces
   table show height to 4 significant figures (whole numbers once ≥ 1000) instead of rounding to an
   integer, which only suited raw counts — net-signal data around 0.02 showed every height as 0.
+  χ² and reduced χ² get the same treatment in the Fit statistics panel, the Fit status message and
+  `fit_peaks.py`'s summary table and plot titles (unweighted net-signal fits showed them as 0).
 - **Full-precision heights and areas in exports.** Export CSV / Copy table (and `fit_peaks.py`'s
-  results CSV) write height, area and their 1σ at full precision instead of 2 decimals.
+  results CSV) write height, area, their 1σ, χ² and reduced χ² at full precision instead of 2–3 decimals.
 - **Add in range…: click a peak's top to add it.** A single click now adds a component there, with
   the guess range running from the click out to the nearest local minimum of the smoothed residual
   on each side. Dragging across a feature works as before; the two-click range is gone for this

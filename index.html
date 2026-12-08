@@ -1982,7 +1982,7 @@ function errDigits(e){
   return Math.min(4, Math.max(2, 1 - Math.floor(Math.log10(e))));
 }
 function fmtPm(v, e){ const d = errDigits(e); return `${fmtNum(v,d)}<span class="pm"> ± ${fmtNum(e,d)}</span>`; }
-// Heights/areas: 4 significant figures, so net-signal data (values ~0.02) doesn't round to 0;
+// Heights, areas, χ²: 4 significant figures, so net-signal data (values ~0.02) doesn't round to 0;
 // whole numbers with thousands separators once |v| ≥ 1000 (raw counts).
 function fmtSig(v){
   if(!isFinite(v)) return '–';
@@ -2126,8 +2126,8 @@ function renderFitStats(){
   els.fitActiveResult.innerHTML = head + `
     <dl class="fit-readout">
       <dt>Weighting</dt><dd>${m.weighting === 'poisson' ? '√y (counts)' : 'none'}</dd>
-      <dt>χ²</dt><dd>${fmtNum(s.chi2, 1)}</dd>
-      <dt>Reduced χ²</dt><dd class="big">${fmtNum(s.redchi2, 3)}</dd>
+      <dt>χ²</dt><dd>${fmtSig(s.chi2)}</dd>
+      <dt>Reduced χ²</dt><dd class="big">${fmtSig(s.redchi2)}</dd>
       <dt>R²</dt><dd>${fmtNum(s.r2, 5)}</dd>
       <dt>BIC</dt><dd>${fmtNum(s.bic, 1)}</dd>
       <dt>Points / free params</dt><dd>${s.n} / ${s.k}</dd>
@@ -2180,7 +2180,7 @@ function fitTableRows(){
         fmtFull(c.height), fmtFull(c.heightErr), fmtFull(c.area), fmtFull(c.areaErr),
         c.atBound.some(Boolean) ? 'yes' : '',
         m.weighting === 'poisson' ? 'sqrt(y)' : 'none',
-        fmtNum(s.chi2,2), fmtNum(s.redchi2,3), fmtNum(s.r2,6), fmtNum(s.bic,1), s.n, s.k]);
+        fmtFull(s.chi2), fmtFull(s.redchi2), fmtNum(s.r2,6), fmtNum(s.bic,1), s.n, s.k]);
     }
   }
   return rows;
@@ -3367,7 +3367,7 @@ els.fitFitBtn.addEventListener('click', () => {
   syncSpecFromModel(f);
   plotAll();
   const s = m.stats();
-  setStatus(`Fit: reduced χ² = ${fmtNum(s.redchi2,3)}, R² = ${fmtNum(s.r2,5)}, ${m.iterations} iteration(s).`);
+  setStatus(`Fit: reduced χ² = ${fmtSig(s.redchi2)}, R² = ${fmtNum(s.r2,5)}, ${m.iterations} iteration(s).`);
 });
 els.fitUndoBtn.addEventListener('click', () => {
   const f = getActive(); if(!f) return;

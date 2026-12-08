@@ -773,7 +773,7 @@ def result_rows(sp: Spectrum, m: Model | None, error: str = ''):
             fmt_full(c['height']), fmt_full(c['height_err']), fmt_full(c['area']), fmt_full(c['area_err']),
             'yes' if any(c['at_bound']) else '',
             'sqrt(y)' if m.weighting == 'poisson' else 'none',
-            fmt(s['chi2'], 2), fmt(s['redchi2'], 3), fmt(s['r2'], 6), fmt(s['bic'], 1), s['n'], s['k'],
+            fmt_full(s['chi2']), fmt_full(s['redchi2']), fmt(s['r2'], 6), fmt(s['bic'], 1), s['n'], s['k'],
             sp.source, sp.range_source, '',
         ])
     return rows
@@ -853,7 +853,7 @@ def make_plots(folder, items, log_y=False):
             xf = np.linspace(lo, hi, 400)
             ax.plot(xf, m.value(xf), 'k--', lw=1.1, label='fit')
             s = m.stats()
-            ax.set_title(f'{sp.name}\n{len(m.comps)} component(s),  reduced χ² = {s["redchi2"]:.2f},  R² = {s["r2"]:.4f}', fontsize=10)
+            ax.set_title(f'{sp.name}\n{len(m.comps)} component(s),  reduced χ² = {s["redchi2"]:.4g},  R² = {s["r2"]:.4f}', fontsize=10)
             ax.set_xlim(max(sp.x[0], lo - pad), min(sp.x[-1], hi + pad))
             axr.axhline(0, color='0.6', lw=0.8)
             axr.plot(m.x, m.y - m.value(m.x), '.', color=col, ms=3)
@@ -980,7 +980,7 @@ def main(argv=None):
         for sp, m in items:
             if m is not None and m.comps:
                 s = m.stats()
-                print(f'{sp.name:<{w}}  {len(m.comps):>10}  {s["redchi2"]:12.3f}  {s["r2"]:7.4f}')
+                print(f'{sp.name:<{w}}  {len(m.comps):>10}  {s["redchi2"]:12.4g}  {s["r2"]:7.4f}')
             else:
                 print(f'{sp.name:<{w}}  no components fitted')
         print(f'\nResults: {a.out}' + (f'.  Also: {", ".join(extra)}' if extra else ''))
