@@ -114,6 +114,7 @@ def main():
         # ---- D: single-peak regression, one range (Auto window) + one component (Add at --------
         # largest residual), unweighted, across background order 0 / 1 / none ---------------------
         page.set_input_files('#fileInput', files)
+        page.wait_for_function(f'state.files.length === {len(files)}')   # loading is async
         page.click('[data-tab="tab-fit"]')
         for order in ('0', '1', '-1'):
             page.evaluate(f"""

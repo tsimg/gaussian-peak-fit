@@ -1076,6 +1076,10 @@ function fmtNum(v,dec){
   if(v===null||v===undefined||!isFinite(v)) return '';
   return dec===0?String(Math.round(v)):v.toFixed(dec);
 }
+// Full precision (shortest round-trip form) for CSV output
+function fmtFull(v){
+  return (v===null||v===undefined||!isFinite(v)) ? '' : String(v);
+}
 // Quote a CSV cell only if it contains a comma, quote, or newline
 function csvCell(v){
   const s=String(v??'');
@@ -1791,6 +1795,7 @@ function enterAddPickMode(){
   els.fitAddInRangeBtn.textContent = '✕ Cancel pick';
   els.plot.classList.add('pick-active');
   plotAll();
+  setStatus("Click a peak's top, or drag across it");
 }
 function exitAddPickMode(replot){
   const was = state.fitPickMode === 'add';
@@ -1823,6 +1828,46 @@ function addComponentInRange(f, a, b){
   return `Added ${SHAPE_LABEL_MAP[state.fitNewShape]} at ${m.comps[k].p[1].toFixed(2)} nm.`;
 }
 
+// Guess range for a single click: from the clicked point, climb the smoothed, sign-aligned
+// residual to its local top, then walk down each side to the nearest local minimum. The walk
+// stays inside the active range containing the click.
+function clickGuessRange(f, m, sign, xc){
+  const x = m.x, n = x.length; if(!n) return null;
+  const rng = (f.fitModel.ranges || []).find(r => xc >= r[0] && xc <= r[1]);
+  if(!rng) return null;
+  let r = m.y.map((yv, i) => sign * (yv - m.valueAt(x[i])));
+  const sw = Math.max(1, Math.floor(n / 300));          // same smoothing as Model.guess
+  if(sw > 1){
+    const padded = new Array(sw).fill(r[0]).concat(r, new Array(sw).fill(r[n-1]));
+    const wlen = 2*sw + 1, sm = new Array(n);
+    for(let i = 0; i < n; i++){ let s = 0; for(let j = 0; j < wlen; j++) s += padded[i+j]; sm[i] = s / wlen; }
+    r = sm;
+  }
+  let lo = -1, hi = -1;
+  for(let i = 0; i < n; i++) if(x[i] >= rng[0] && x[i] <= rng[1]){ if(lo < 0) lo = i; hi = i; }
+  if(lo < 0) return null;
+  let i = lo;
+  for(let j = lo; j <= hi; j++) if(Math.abs(x[j] - xc) < Math.abs(x[i] - xc)) i = j;
+  // Climb to the local top (a click a little off the apex still lands on the right feature)
+  for(;;){
+    if(i > lo && r[i-1] > r[i] && (i === hi || r[i-1] >= r[i+1])) i--;
+    else if(i < hi && r[i+1] > r[i]) i++;
+    else break;
+  }
+  let a = i; while(a > lo && r[a-1] <= r[a]) a--;
+  let b = i; while(b < hi && r[b+1] <= r[b]) b++;
+  if(a === b) return null;
+  return [x[a], x[b]];
+}
+
+// Returns a status message; see addRangeTo for why the caller sets it after plotAll().
+function addComponentAtClick(f, xc){
+  const m = getModel(f); if(!m) return 'Add an active range first.';
+  const rng = clickGuessRange(f, m, state.fitNewSign, xc);
+  if(!rng) return 'Click inside an active range, on a feature of the selected sign.';
+  return addComponentInRange(f, rng[0], rng[1]);
+}
+
 // Bind Plotly events (re-called after each plot)
 function bindPlotEvents(){
   try{ els.plot.removeAllListeners('plotly_click'); els.plot.removeAllListeners('plotly_selected'); }catch(e){}
@@ -1852,6 +1897,11 @@ function bindPlotEvents(){
     }
     if(xVal === null || !isFinite(xVal)) return;
     const f = getActive(); if(!f) return;
+    if(state.fitPickMode === 'add'){
+      const msg = addComponentAtClick(f, xVal); exitAddPickMode(false);
+      syncFitInputs(); plotAll(); setStatus(msg);
+      return;
+    }
     if(state.fitPickStep === 1){
       state.fitPickX1 = xVal; state.fitPickStep = 2;
       plotAll();
@@ -1932,7 +1982,13 @@ function errDigits(e){
   return Math.min(4, Math.max(2, 1 - Math.floor(Math.log10(e))));
 }
 function fmtPm(v, e){ const d = errDigits(e); return `${fmtNum(v,d)}<span class="pm"> ± ${fmtNum(e,d)}</span>`; }
-function fmtCounts(v){ return isFinite(v) ? Math.round(v).toLocaleString('en-AU') : '–'; }
+// Heights/areas: 4 significant figures, so net-signal data (values ~0.02) doesn't round to 0;
+// whole numbers with thousands separators once |v| ≥ 1000 (raw counts).
+function fmtSig(v){
+  if(!isFinite(v)) return '–';
+  if(Math.abs(v) >= 1000) return Math.round(v).toLocaleString('en-AU');
+  return v === 0 ? '0' : v.toPrecision(4);
+}
 
 // ── Component table + editor ──
 function renderCompTable(){
@@ -1948,7 +2004,7 @@ function renderCompTable(){
       <td>${escHtml(c.label)}</td>
       <td>${fmtPm(c.center, c.centerErr)}</td>
       <td>${fmtNum(c.fwhm, 3)}</td>
-      <td>${fmtCounts(c.height)}${c.atBound.some(Boolean) ? ' <span title="at least one parameter is at its bound">⚠</span>' : ''}</td>
+      <td>${fmtSig(c.height)}${c.atBound.some(Boolean) ? ' <span title="at least one parameter is at its bound">⚠</span>' : ''}</td>
       <td><button class="sb-btn" data-del-idx="${c.compIndex}" style="width:22px;height:20px;padding:0;">✕</button></td>
     </tr>`).join('')}</tbody></table></div>`;
 }
@@ -2098,7 +2154,7 @@ function renderFitStats(){
       <tbody>${allRows.map(({f, i, c}) => `<tr data-idx="${i}"${i === state.activeIndex ? ' class="active"' : ''}>
         <td title="${escHtml(f.traceName||f.name)}"><span class="fit-dot" style="background:${traceColour(f)};display:inline-block;margin-right:5px;vertical-align:-1px"></span>${escHtml(f.traceName||f.name)}</td>
         <td>${c.sign > 0 ? '+' : '−'} ${escHtml(c.label)}</td>
-        <td>${fmtPm(c.center, c.centerErr)}</td><td>${fmtNum(c.fwhm, 3)}</td><td>${fmtCounts(c.height)}</td></tr>`).join('')}
+        <td>${fmtPm(c.center, c.centerErr)}</td><td>${fmtNum(c.fwhm, 3)}</td><td>${fmtSig(c.height)}</td></tr>`).join('')}
       </tbody></table></div>`;
   }
   els.fitCopyBtn.disabled = els.fitExportBtn.disabled = !allRows.length;
@@ -2121,7 +2177,7 @@ function fitTableRows(){
     for(const c of m.report()){
       rows.push([f.traceName||f.name, c.sign > 0 ? 'peak' : 'dip', SHAPE_LABEL_MAP[c.shape] || c.shape,
         fmtNum(c.center,4), fmtNum(c.centerErr,4), fmtNum(c.fwhm,4),
-        fmtNum(c.height,2), fmtNum(c.heightErr,2), fmtNum(c.area,2), fmtNum(c.areaErr,2),
+        fmtFull(c.height), fmtFull(c.heightErr), fmtFull(c.area), fmtFull(c.areaErr),
         c.atBound.some(Boolean) ? 'yes' : '',
         m.weighting === 'poisson' ? 'sqrt(y)' : 'none',
         fmtNum(s.chi2,2), fmtNum(s.redchi2,3), fmtNum(s.r2,6), fmtNum(s.bic,1), s.n, s.k]);
@@ -3270,7 +3326,7 @@ els.fitWeighting.addEventListener('change', () => {
   plotAll();
 });
 
-// Add in range… (drag/click a sub-region, guess + fit a component inside it)
+// Add in range… (click a peak's top, or drag across it; guess + fit a component there)
 els.fitAddInRangeBtn.addEventListener('click', () => {
   if(state.fitPickMode === 'add') exitAddPickMode(true); else enterAddPickMode();
 });

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Heights no longer show as 0 on small-valued data.** The component table and the All traces
+  table show height to 4 significant figures (whole numbers once ≥ 1000) instead of rounding to an
+  integer, which only suited raw counts — net-signal data around 0.02 showed every height as 0.
+- **Full-precision heights and areas in exports.** Export CSV / Copy table (and `fit_peaks.py`'s
+  results CSV) write height, area and their 1σ at full precision instead of 2 decimals.
+- **Add in range…: click a peak's top to add it.** A single click now adds a component there, with
+  the guess range running from the click out to the nearest local minimum of the smoothed residual
+  on each side. Dragging across a feature works as before; the two-click range is gone for this
+  mode (Pick from plot still has it).
+
 ## v04 (6 November 2026)
 
 New multi-peak engine, replacing v03's — same-window multi-peak fitting turned out to need a

@@ -753,6 +753,13 @@ def fmt(v, dec):
     return str(int(_js_round(v))) if dec == 0 else f'{v:.{dec}f}'
 
 
+def fmt_full(v):
+    """Full precision (shortest round-trip form), as the page's fmtFull."""
+    if v is None or not isinstance(v, (int, float, np.floating, np.integer)) or not math.isfinite(v):
+        return ''
+    return repr(float(v))
+
+
 def result_rows(sp: Spectrum, m: Model | None, error: str = ''):
     if m is None or not m.comps:
         return [[sp.name, '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 0, 0,
@@ -763,7 +770,7 @@ def result_rows(sp: Spectrum, m: Model | None, error: str = ''):
         rows.append([
             sp.name, 'peak' if c['sign'] > 0 else 'dip', c['label'],
             fmt(c['center'], 4), fmt(c['center_err'], 4), fmt(c['fwhm'], 4),
-            fmt(c['height'], 2), fmt(c['height_err'], 2), fmt(c['area'], 2), fmt(c['area_err'], 2),
+            fmt_full(c['height']), fmt_full(c['height_err']), fmt_full(c['area']), fmt_full(c['area_err']),
             'yes' if any(c['at_bound']) else '',
             'sqrt(y)' if m.weighting == 'poisson' else 'none',
             fmt(s['chi2'], 2), fmt(s['redchi2'], 3), fmt(s['r2'], 6), fmt(s['bic'], 1), s['n'], s['k'],

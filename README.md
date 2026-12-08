@@ -175,14 +175,14 @@ Weighting matters more than it looks: with a strong and a weak feature in the sa
 
 | Control | Description |
 |---|---|
-| **⊕ Add in range…** | Drag across (or click-click) a sub-region; the model guesses one component from the residual inside it, fits that component alone, then fits everything that's free. The best way to add a weak feature you can see but Auto add might miss or misplace. |
+| **⊕ Add in range…** | Click a peak's top, or drag across a sub-region. A click takes the range from that point out to the nearest local minimum of the smoothed residual on each side; either way the model guesses one component from the residual inside it, fits that component alone, then fits everything that's free. The best way to add a weak feature you can see but Auto add might miss or misplace. |
 | **Add at largest residual** | Same guess-then-fit, searched over the whole active span — finds whatever the model least explains right now. |
 | **Auto add, up to N** | Repeats "Add at largest residual" while BIC keeps improving by a meaningful margin, up to N components. A convenience, not a substitute for looking at the plot — see Known limits below. |
 | **Fit** | Re-fits every free parameter from the current values. |
 | **Undo** | Reverts the last Add/Fit/Auto add/Clear/delete/edit. |
 | **Clear** | Removes every component (keeps the ranges). |
 
-The component table lists one row per component (shape, centre ± 1σ, FWHM, height — a ⚠ marks one with a parameter sitting at its bound). Click a row to open its editor below the table: a **Shape** dropdown that converts *this* component and refits it (unlike "Shape for new components" above, which only affects the next one you add), then every raw parameter (height, centre, half-width(s), and η for Pseudo-Voigt) with an editable value and a **free** checkbox — unchecking it freezes that parameter at its current value for the next Fit. A manually edited value shows no uncertainty until the next Fit.
+The component table lists one row per component (shape, centre ± 1σ, FWHM, height to 4 significant figures — a ⚠ marks one with a parameter sitting at its bound). Click a row to open its editor below the table: a **Shape** dropdown that converts *this* component and refits it (unlike "Shape for new components" above, which only affects the next one you add), then every raw parameter (height, centre, half-width(s), and η for Pseudo-Voigt) with an editable value and a **free** checkbox — unchecking it freezes that parameter at its current value for the next Fit. A manually edited value shows no uncertainty until the next Fit.
 
 ### Show on plot
 
@@ -202,7 +202,7 @@ The component table lists one row per component (shape, centre ± 1σ, FWHM, hei
 The panel reports, for the selected trace: weighting used, χ², reduced χ², R², BIC, points and free parameters, LM iterations, and the number of components — plus a warning if any parameter is at its bound. Below it, an **All traces** table lists every fitted component across every loaded file, so there's always one table to look at (and export) even when working with more than one trace; click a row to select that trace.
 
 - **Copy table** copies every trace's component rows as tab-separated text that pastes straight into Excel.
-- **Export CSV** downloads the same table: one row per component — trace, sign (peak/dip), shape, centre, FWHM, height, area (each with 1σ where applicable), an at-bound flag, the weighting used, and that trace's χ², reduced χ², R², BIC, points and free-parameter count.
+- **Export CSV** downloads the same table: one row per component — trace, sign (peak/dip), shape, centre, FWHM, height, area (each with 1σ where applicable; height and area at full precision), an at-bound flag, the weighting used, and that trace's χ², reduced χ², R², BIC, points and free-parameter count.
 
 ---
 
@@ -239,7 +239,7 @@ The panel reports, for the selected trace: weighting used, χ², reduced χ², R
 
 ## Python batch tool
 
-`python/fit_peaks.py` fits spectra from the command line with the same engine, session format and output columns as the page — ported from the same specification, not a parallel re-implementation, so the two agree by construction. `tests/check_web_vs_python.py` checks this directly (last run: 0.0 relative difference on every case).
+`python/fit_peaks.py` fits spectra from the command line with the same engine, session format and output columns as the page — ported from the same specification, not a parallel re-implementation, so the two agree by construction. `tests/check_web_vs_python.py` checks this directly (last run: worst relative difference below 1e-9; heights and areas are compared at full precision).
 
 ### Install
 
